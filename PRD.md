@@ -32,8 +32,7 @@ hosted models where infrastructure permits.
 The product is intended to serve students, independent developers, and
 software teams. The initial release should validate the core workflow:
 **open a repository → launch a cloud IDE → develop with AI → test →
-commit and push**.
-
+commit and push**
 ## 2. Product Vision
 
 Make software development accessible from any device by bringing
