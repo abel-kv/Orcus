@@ -1,0 +1,293 @@
+"""Repository management, file/branch/commit browsing, and Git credential routes (FR-010..014)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_authorized_repository, get_current_user, get_optional_user
+from app.core.audit import record_audit_event
+from app.core.security import decrypt_secret, encrypt_secret, mask_secret
+from app.db.base import get_db
+from app.db.models import ExternalGitCredential, Repository, User
+from app.schemas.repos import (
+    GitCredentialCreateRequest,
+    GitCredentialResponse,
+    RepoBranchResponse,
+    RepoCommitResponse,
+    RepoFileContentResponse,
+    RepositoryCreateRequest,
+    RepositoryImportRequest,
+    RepositoryResponse,
+    RepoTreeEntry,
+)
+from app.services.git_service import GitServiceError, git_service
+
+router = APIRouter(prefix="/repos", tags=["repositories"])
+
+
+@router.post("/credentials", response_model=GitCredentialResponse, status_code=status.HTTP_201_CREATED)
+def create_git_credential(
+    payload: GitCredentialCreateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> GitCredentialResponse:
+    cred = ExternalGitCredential(
+        user_id=current_user.id,
+        provider=payload.provider.strip().lower(),
+        label=payload.label.strip(),
+        encrypted_token=encrypt_secret(payload.token.strip()),
+        masked_token=mask_secret(payload.token.strip()),
+        scope=payload.scope.strip(),
+    )
+    db.add(cred)
+    db.flush()
+    record_audit_event(
+        db,
+        user_id=current_user.id,
+        action="git_credential.created",
+        resource_type="external_git_credential",
+        resource_id=cred.id,
+        metadata={"provider": cred.provider},
+    )
+    db.commit()
+    db.refresh(cred)
+    return GitCredentialResponse.model_validate(cred)
+
+
+@router.get("/credentials", response_model=list[GitCredentialResponse])
+def list_git_credentials(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[GitCredentialResponse]:
+    creds = db.scalars(
+        select(ExternalGitCredential)
+        .where(ExternalGitCredential.user_id == current_user.id)
+        .order_by(ExternalGitCredential.created_at.desc())
+    ).all()
+    return [GitCredentialResponse.model_validate(c) for c in creds]
+
+
+@router.delete("/credentials/{credential_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_git_credential(
+    credential_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> None:
+    cred = db.get(ExternalGitCredential, credential_id)
+    if cred is None or cred.user_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Credential not found")
+    db.delete(cred)
+    record_audit_event(
+        db,
+        user_id=current_user.id,
+        action="git_credential.deleted",
+        resource_type="external_git_credential",
+        resource_id=credential_id,
+    )
+    db.commit()
+
+
+@router.get("", response_model=list[RepositoryResponse])
+def list_repositories(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[RepositoryResponse]:
+    repos = db.scalars(
+        select(Repository)
+        .where(or_(Repository.owner_id == current_user.id, Repository.visibility == "public"))
+        .order_by(Repository.updated_at.desc())
+    ).all()
+    return [RepositoryResponse.model_validate(r) for r in repos]
+
+
+@router.post("", response_model=RepositoryResponse, status_code=status.HTTP_201_CREATED)
+def create_repository(
+    payload: RepositoryCreateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> RepositoryResponse:
+    existing = db.scalar(
+        select(Repository).where(
+            Repository.owner_id == current_user.id,
+            Repository.name == payload.name,
+        )
+    )
+    if existing is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="You already own a repository with this name",
+        )
+
+    repo = Repository(
+        owner_id=current_user.id,
+        name=payload.name,
+        description=payload.description.strip(),
+        visibility=payload.visibility,
+        default_branch="main",
+        local_path="",
+    )
+    db.add(repo)
+    db.flush()
+
+    try:
+        bare_path, default_branch = git_service.create_bare_repository(
+            repo_id=repo.id,
+            repo_name=repo.name,
+            description=repo.description,
+            visibility=repo.visibility,
+            template=payload.template,
+            author_name=current_user.name,
+            author_email=current_user.email,
+        )
+    except GitServiceError as exc:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    repo.local_path = str(bare_path)
+    repo.default_branch = default_branch
+    record_audit_event(
+        db,
+        user_id=current_user.id,
+        action="repo.created",
+        resource_type="repository",
+        resource_id=repo.id,
+        metadata={"name": repo.name, "visibility": repo.visibility, "template": payload.template},
+    )
+    db.commit()
+    db.refresh(repo)
+    return RepositoryResponse.model_validate(repo)
+
+
+@router.post("/import", response_model=RepositoryResponse, status_code=status.HTTP_201_CREATED)
+def import_repository(
+    payload: RepositoryImportRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> RepositoryResponse:
+    existing = db.scalar(
+        select(Repository).where(
+            Repository.owner_id == current_user.id,
+            Repository.name == payload.name,
+        )
+    )
+    if existing is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="You already own a repository with this name",
+        )
+
+    raw_token: str | None = None
+    if payload.credential_id:
+        cred = db.get(ExternalGitCredential, payload.credential_id)
+        if cred is None or cred.user_id != current_user.id:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Git credential not found")
+        raw_token = decrypt_secret(cred.encrypted_token)
+
+    repo = Repository(
+        owner_id=current_user.id,
+        name=payload.name,
+        description=payload.description.strip(),
+        visibility=payload.visibility,
+        remote_url=payload.remote_url.strip(),
+        default_branch="main",
+        local_path="",
+        external_credential_id=payload.credential_id,
+    )
+    db.add(repo)
+    db.flush()
+
+    try:
+        bare_path, default_branch = git_service.import_remote_repository(
+            repo_id=repo.id,
+            remote_url=payload.remote_url,
+            token=raw_token,
+        )
+    except GitServiceError as exc:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    repo.local_path = str(bare_path)
+    repo.default_branch = default_branch
+    record_audit_event(
+        db,
+        user_id=current_user.id,
+        action="repo.imported",
+        resource_type="repository",
+        resource_id=repo.id,
+        metadata={"name": repo.name, "visibility": repo.visibility},
+    )
+    db.commit()
+    db.refresh(repo)
+    return RepositoryResponse.model_validate(repo)
+
+
+@router.get("/{repo_id}", response_model=RepositoryResponse)
+def get_repository(
+    repo_id: str,
+    current_user: User | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+) -> RepositoryResponse:
+    repo = get_authorized_repository(repo_id, user=current_user, db=db)
+    return RepositoryResponse.model_validate(repo)
+
+
+@router.get("/{repo_id}/tree", response_model=list[RepoTreeEntry])
+def get_repository_tree(
+    repo_id: str,
+    ref: str = Query(default="HEAD"),
+    path: str = Query(default=""),
+    current_user: User | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+) -> list[RepoTreeEntry]:
+    repo = get_authorized_repository(repo_id, user=current_user, db=db)
+    try:
+        items = git_service.list_tree(Path(repo.local_path), ref=ref, path=path)
+    except GitServiceError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return [RepoTreeEntry(**item) for item in items]
+
+
+@router.get("/{repo_id}/blob", response_model=RepoFileContentResponse)
+def get_repository_blob(
+    repo_id: str,
+    path: str = Query(..., min_length=1),
+    ref: str = Query(default="HEAD"),
+    current_user: User | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+) -> RepoFileContentResponse:
+    repo = get_authorized_repository(repo_id, user=current_user, db=db)
+    try:
+        content = git_service.read_blob(Path(repo.local_path), ref=ref, file_path=path)
+    except GitServiceError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    return RepoFileContentResponse(path=path, ref=ref, content=content)
+
+
+@router.get("/{repo_id}/branches", response_model=list[RepoBranchResponse])
+def get_repository_branches(
+    repo_id: str,
+    current_user: User | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+) -> list[RepoBranchResponse]:
+    repo = get_authorized_repository(repo_id, user=current_user, db=db)
+    items = git_service.list_branches(Path(repo.local_path), default_branch=repo.default_branch)
+    return [RepoBranchResponse(**item) for item in items]
+
+
+@router.get("/{repo_id}/commits", response_model=list[RepoCommitResponse])
+def get_repository_commits(
+    repo_id: str,
+    ref: str = Query(default="HEAD"),
+    limit: int = Query(default=30, ge=1, le=100),
+    current_user: User | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+) -> list[RepoCommitResponse]:
+    repo = get_authorized_repository(repo_id, user=current_user, db=db)
+    try:
+        items = git_service.list_commits(Path(repo.local_path), ref=ref, limit=limit)
+    except GitServiceError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return [RepoCommitResponse(**item) for item in items]
