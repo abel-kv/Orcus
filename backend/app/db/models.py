@@ -117,6 +117,25 @@ class ExternalGitCredential(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
 
 
+class PullRequest(Base):
+    __tablename__ = "pull_requests"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    repository_id: Mapped[str] = mapped_column(
+        ForeignKey("repositories.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    author_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    source_branch: Mapped[str] = mapped_column(String(120), nullable=False)
+    target_branch: Mapped[str] = mapped_column(String(120), default="main", nullable=False)
+    status: Mapped[str] = mapped_column(String(24), default="open", nullable=False)  # open | merged | closed
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+    merged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class RepositoryPermission(Base):
     """Release 3 entity retained in conceptual schema."""
 
@@ -143,6 +162,7 @@ class Workspace(Base):
     local_path: Mapped[str] = mapped_column(String(512), nullable=False)
     preview_subdomain: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
     preview_port: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    preview_public: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     idle_timeout_seconds: Mapped[int] = mapped_column(Integer, default=1200, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
     last_active_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)

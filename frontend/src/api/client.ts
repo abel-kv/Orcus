@@ -1,10 +1,17 @@
 import type {
   AIChatResponse,
+  AICommitMessageResponse,
+  AICommitSummaryResponse,
+  AIConflictExplainResponse,
   AIDiffProposal,
+  AIOnboardingResponse,
+  AIPRDescriptionResponse,
   AIProviderConfig,
   AuditEvent,
+  GitConflictFile,
   GitCredential,
   GitStatus,
+  PullRequest,
   RepoBranch,
   RepoCommit,
   Repository,
@@ -13,6 +20,7 @@ import type {
   User,
   Workspace,
   WorkspaceFileEntry,
+  WorkspaceSearchMatch,
 } from "../types";
 
 const TOKEN_KEY = "atheon_access_token";
@@ -106,6 +114,15 @@ export const api = {
     ),
   listRepoBranches: (repoId: string) => request<RepoBranch[]>(`/repos/${repoId}/branches`),
   listRepoCommits: (repoId: string) => request<RepoCommit[]>(`/repos/${repoId}/commits`),
+  listPullRequests: (repoId: string) => request<PullRequest[]>(`/repos/${repoId}/pulls`),
+  createPullRequest: (
+    repoId: string,
+    payload: { title: string; description: string; source_branch: string; target_branch: string }
+  ) => request<PullRequest>(`/repos/${repoId}/pulls`, { method: "POST", body: JSON.stringify(payload) }),
+  mergePullRequest: (repoId: string, prId: string) =>
+    request<PullRequest>(`/repos/${repoId}/pulls/${prId}/merge`, { method: "POST" }),
+  closePullRequest: (repoId: string, prId: string) =>
+    request<PullRequest>(`/repos/${repoId}/pulls/${prId}/close`, { method: "POST" }),
   listGitCredentials: () => request<GitCredential[]>("/repos/credentials"),
   createGitCredential: (payload: { provider: string; label: string; token: string }) =>
     request<GitCredential>("/repos/credentials", { method: "POST", body: JSON.stringify(payload) }),
@@ -118,6 +135,8 @@ export const api = {
     request<Workspace>(`/workspaces/${wsId}/stop`, { method: "POST" }),
   restartWorkspace: (wsId: string) =>
     request<Workspace>(`/workspaces/${wsId}/restart`, { method: "POST" }),
+  deleteWorkspace: (wsId: string) =>
+    request<void>(`/workspaces/${wsId}`, { method: "DELETE" }),
   listWorkspaceFiles: (wsId: string) =>
     request<WorkspaceFileEntry[]>(`/workspaces/${wsId}/files`),
   readWorkspaceFile: (wsId: string, path: string) =>
@@ -134,6 +153,26 @@ export const api = {
       `/workspaces/${wsId}/files?path=${encodeURIComponent(path)}`,
       { method: "DELETE" }
     ),
+  searchWorkspaceFiles: (wsId: string, q: string) =>
+    request<WorkspaceSearchMatch[]>(`/workspaces/${wsId}/search?q=${encodeURIComponent(q)}`),
+  installWorkspaceDeps: (wsId: string) =>
+    request<{ exit_code: number; stdout: string; stderr: string }>(
+      `/workspaces/${wsId}/install-deps`,
+      { method: "POST" }
+    ),
+  updateWorkspaceResources: (
+    wsId: string,
+    payload: { cpu_limit: number; memory_limit: number; storage_limit: number }
+  ) =>
+    request<Workspace>(`/workspaces/${wsId}/resources`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  setPreviewVisibility: (wsId: string, isPublic: boolean) =>
+    request<Workspace>(`/workspaces/${wsId}/preview-visibility`, {
+      method: "POST",
+      body: JSON.stringify({ public: isPublic }),
+    }),
   runWorkspaceApp: (wsId: string, command?: string) =>
     request<{ running: boolean; preview_subdomain: string; preview_port: number | null; preview_url: string | null }>(
       `/workspaces/${wsId}/run`,
@@ -177,6 +216,24 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ name }),
     }),
+  gitDeleteBranch: (wsId: string, name: string) =>
+    request<{ message: string }>(`/workspaces/${wsId}/git/branches/${encodeURIComponent(name)}`, {
+      method: "DELETE",
+    }),
+  gitMergeBranch: (wsId: string, source_branch: string) =>
+    request<{ merged: boolean; conflicts: string[]; message: string }>(
+      `/workspaces/${wsId}/git/merge`,
+      { method: "POST", body: JSON.stringify({ source_branch }) }
+    ),
+  gitCommits: (wsId: string) => request<RepoCommit[]>(`/workspaces/${wsId}/git/commits`),
+  gitConflicts: (wsId: string) => request<GitConflictFile[]>(`/workspaces/${wsId}/git/conflicts`),
+  gitResolveConflict: (wsId: string, path: string, resolved_content: string) =>
+    request<{ message: string }>(`/workspaces/${wsId}/git/conflicts/resolve`, {
+      method: "POST",
+      body: JSON.stringify({ path, resolved_content }),
+    }),
+  gitFetch: (wsId: string) =>
+    request<{ message: string }>(`/workspaces/${wsId}/git/fetch`, { method: "POST" }),
   gitPull: (wsId: string) =>
     request<{ message: string }>(`/workspaces/${wsId}/git/pull`, {
       method: "POST",
@@ -209,6 +266,40 @@ export const api = {
     request<AIDiffProposal>(`/ai/proposals/${proposalId}/approve`, { method: "POST" }),
   rejectProposal: (proposalId: string) =>
     request<AIDiffProposal>(`/ai/proposals/${proposalId}/reject`, { method: "POST" }),
+  aiCommitMessage: (wsId: string, provider_config_id?: string | null) =>
+    request<AICommitMessageResponse>(`/ai/workspaces/${wsId}/git/commit-message`, {
+      method: "POST",
+      body: JSON.stringify({ provider_config_id: provider_config_id || null }),
+    }),
+  aiExplainConflict: (wsId: string, path: string, provider_config_id?: string | null) =>
+    request<AIConflictExplainResponse>(`/ai/workspaces/${wsId}/git/explain-conflict`, {
+      method: "POST",
+      body: JSON.stringify({ path, provider_config_id: provider_config_id || null }),
+    }),
+  aiSummarizeCommits: (wsId: string, provider_config_id?: string | null) =>
+    request<AICommitSummaryResponse>(`/ai/workspaces/${wsId}/git/summarize-commits`, {
+      method: "POST",
+      body: JSON.stringify({ provider_config_id: provider_config_id || null }),
+    }),
+  aiGeneratePRDescription: (
+    wsId: string,
+    source_branch: string,
+    target_branch: string,
+    provider_config_id?: string | null
+  ) =>
+    request<AIPRDescriptionResponse>(`/ai/workspaces/${wsId}/git/pr-description`, {
+      method: "POST",
+      body: JSON.stringify({
+        source_branch,
+        target_branch,
+        provider_config_id: provider_config_id || null,
+      }),
+    }),
+  aiOnboardProject: (wsId: string, provider_config_id?: string | null) =>
+    request<AIOnboardingResponse>(`/ai/workspaces/${wsId}/onboard`, {
+      method: "POST",
+      body: JSON.stringify({ provider_config_id: provider_config_id || null }),
+    }),
   usageSummary: () => request<UsageSummary>("/usage/summary"),
   auditEvents: () => request<AuditEvent[]>("/usage/audit"),
 };

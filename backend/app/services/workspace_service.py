@@ -179,6 +179,35 @@ class WorkspaceManager:
             )
         return items
 
+    def search_files(
+        self, workspace_dir: Path, query: str, *, max_results: int = 100
+    ) -> list[dict[str, Any]]:
+        """Case-insensitive substring search across workspace text files."""
+        root = workspace_dir.resolve()
+        needle = query.strip().lower()
+        if not root.exists() or not needle:
+            return []
+        matches: list[dict[str, Any]] = []
+        for entry in sorted(root.rglob("*"), key=lambda p: p.as_posix().lower()):
+            if not entry.is_file():
+                continue
+            rel = entry.relative_to(root).as_posix()
+            parts = rel.split("/")
+            if ".git" in parts or "node_modules" in parts or "__pycache__" in parts or ".venv" in parts:
+                continue
+            if entry.stat().st_size > 512_000:
+                continue
+            try:
+                text = entry.read_text(encoding="utf-8")
+            except (UnicodeDecodeError, OSError):
+                continue
+            for idx, line in enumerate(text.splitlines(), start=1):
+                if needle in line.lower():
+                    matches.append({"path": rel, "line": idx, "text": line.strip()[:200]})
+                    if len(matches) >= max_results:
+                        return matches
+        return matches
+
     def read_file(self, workspace_dir: Path, rel_path: str) -> str:
         target = resolve_safe_path(workspace_dir, rel_path)
         if not target.is_file():
@@ -245,6 +274,57 @@ class WorkspaceManager:
             check=False,
         )
         return proc.returncode, proc.stdout, proc.stderr
+
+    def install_dependencies(self, workspace: Workspace, timeout: int = 120) -> tuple[int, str, str]:
+        """Auto-detect and install Python (requirements.txt) or Node (package.json) dependencies."""
+        ws_dir = Path(workspace.local_path)
+        if not ws_dir.exists():
+            raise WorkspaceError("Workspace directory does not exist")
+        env = _sanitized_sandbox_env()
+        outputs: list[str] = []
+        errors: list[str] = []
+        last_code = 0
+
+        req_file = ws_dir / "requirements.txt"
+        pkg_file = ws_dir / "package.json"
+
+        if req_file.is_file():
+            proc = subprocess.run(
+                [sys.executable, "-m", "pip", "install", "-r", "requirements.txt"],
+                cwd=str(ws_dir),
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+            last_code = proc.returncode
+            if proc.stdout:
+                outputs.append(proc.stdout)
+            if proc.stderr:
+                errors.append(proc.stderr)
+
+        if pkg_file.is_file() and last_code == 0:
+            npm_bin = "npm.cmd" if os.name == "nt" else "npm"
+            proc = subprocess.run(
+                [npm_bin, "install"],
+                cwd=str(ws_dir),
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+            last_code = proc.returncode
+            if proc.stdout:
+                outputs.append(proc.stdout)
+            if proc.stderr:
+                errors.append(proc.stderr)
+
+        if not req_file.is_file() and not pkg_file.is_file():
+            outputs.append("No requirements.txt or package.json found to install.")
+
+        return last_code, "\n".join(outputs), "\n".join(errors)
 
     def _infer_run_command(self, workspace: Workspace, custom_command: str | None) -> list[str]:
         if custom_command:
@@ -348,6 +428,57 @@ class WorkspaceManager:
         if stopped_ids:
             db.commit()
         return stopped_ids
+
+    def install_dependencies(self, workspace: Workspace, timeout: int = 120) -> tuple[int, str, str]:
+        """Auto-detect and install Python (requirements.txt) or Node (package.json) dependencies."""
+        ws_dir = Path(workspace.local_path)
+        if not ws_dir.exists():
+            raise WorkspaceError("Workspace directory does not exist")
+        env = _sanitized_sandbox_env()
+        outputs: list[str] = []
+        errors: list[str] = []
+        last_code = 0
+
+        req_file = ws_dir / "requirements.txt"
+        pkg_file = ws_dir / "package.json"
+
+        if req_file.is_file():
+            proc = subprocess.run(
+                [sys.executable, "-m", "pip", "install", "-r", "requirements.txt"],
+                cwd=str(ws_dir),
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+            last_code = proc.returncode
+            if proc.stdout:
+                outputs.append(proc.stdout)
+            if proc.stderr:
+                errors.append(proc.stderr)
+
+        if pkg_file.is_file() and last_code == 0:
+            npm_bin = "npm.cmd" if os.name == "nt" else "npm"
+            proc = subprocess.run(
+                [npm_bin, "install"],
+                cwd=str(ws_dir),
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+            last_code = proc.returncode
+            if proc.stdout:
+                outputs.append(proc.stdout)
+            if proc.stderr:
+                errors.append(proc.stderr)
+
+        if not req_file.is_file() and not pkg_file.is_file():
+            outputs.append("No requirements.txt or package.json found to install.")
+
+        return last_code, "\n".join(outputs), "\n".join(errors)
 
 
 workspace_manager = WorkspaceManager()

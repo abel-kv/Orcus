@@ -29,6 +29,13 @@ async def _idle_reaper_loop() -> None:
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     settings.ensure_directories()
     Base.metadata.create_all(bind=engine)
+    if engine.dialect.name == "sqlite":
+        with engine.begin() as conn:
+            cols = [row[1] for row in conn.exec_driver_sql("PRAGMA table_info(workspaces)").fetchall()]
+            if cols and "preview_public" not in cols:
+                conn.exec_driver_sql(
+                    "ALTER TABLE workspaces ADD COLUMN preview_public BOOLEAN NOT NULL DEFAULT 0"
+                )
     reaper_task = asyncio.create_task(_idle_reaper_loop())
     try:
         yield

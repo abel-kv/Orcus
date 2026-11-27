@@ -261,57 +261,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </div>
               ) : (
                 <div style={{ display: "grid", gap: 10 }}>
-                  {repos.map((repo) => (
-                    <div
-                      key={repo.id}
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        padding: 12,
-                        borderRadius: 8,
-                        background: "#0f1522",
-                        border: "1px solid var(--border)",
-                      }}
-                    >
-                      <div>
-                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                          <strong style={{ fontSize: 14 }}>{repo.name}</strong>
-                          <span className={`badge badge-${repo.visibility}`}>{repo.visibility}</span>
-                        </div>
-                        <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 3 }}>
-                          {repo.description || "Standard Git repository"}
-                        </div>
-                      </div>
-                      <div style={{ display: "flex", gap: 8 }}>
-                        <button className="btn" onClick={() => onOpenRepo(repo)}>
-                          Browse
-                        </button>
-                        <button className="btn btn-primary" onClick={() => void handleLaunchWorkspace(repo)}>
-                          <Play size={13} /> Open IDE
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="card">
-              <h3 style={{ margin: "0 0 12px", fontSize: 16 }}>
-                Recent Workspaces ({workspaces.length})
-              </h3>
-              {workspaces.length === 0 ? (
-                <div style={{ fontSize: 13, color: "var(--text-muted)" }}>
-                  Launch a workspace from any repository to start coding in Monaco + xterm.js.
-                </div>
-              ) : (
-                <div style={{ display: "grid", gap: 10 }}>
-                  {workspaces.map((ws) => {
-                    const repo = repos.find((r) => r.id === ws.repository_id);
+                  {repos.map((repo) => {
+                    const repoWs = workspaces.find((w) => w.repository_id === repo.id);
                     return (
                       <div
-                        key={ws.id}
+                        key={repo.id}
                         style={{
                           display: "flex",
                           justifyContent: "space-between",
@@ -324,38 +278,42 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       >
                         <div>
                           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                            <strong>{repo?.name ?? ws.repository_id.slice(0, 8)}</strong>
-                            <span className={`badge badge-${ws.status === "running" ? "running" : "stopped"}`}>
-                              {ws.status}
-                            </span>
-                            <span className="badge">{ws.runtime}</span>
+                            <strong style={{ fontSize: 14 }}>{repo.name}</strong>
+                            <span className={`badge badge-${repo.visibility}`}>{repo.visibility}</span>
+                            {repoWs && (
+                              <span className={`badge badge-${repoWs.status === "running" ? "running" : "stopped"}`}>
+                                codespace: {repoWs.status}
+                              </span>
+                            )}
                           </div>
                           <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 3 }}>
-                            Idle auto-stop: {Math.round(ws.idle_timeout_seconds / 60)}m • Sandbox:{" "}
-                            <code>{ws.sandbox_id ?? "stopped"}</code>
+                            {repo.description || "Standard Git repository"}
                           </div>
                         </div>
-                        <div style={{ display: "flex", gap: 6 }}>
-                          {ws.status === "running" ? (
+                        <div style={{ display: "flex", gap: 8 }}>
+                          <button className="btn" onClick={() => onOpenRepo(repo)}>
+                            Browse
+                          </button>
+                          {repoWs?.status === "running" && (
                             <button
                               className="btn"
-                              onClick={() => void api.stopWorkspace(ws.id).then(refreshAll)}
+                              onClick={() => void api.stopWorkspace(repoWs.id).then(refreshAll)}
+                              title="Stop Codespace"
                             >
                               <Square size={13} /> Stop
                             </button>
-                          ) : (
+                          )}
+                          {repoWs && (
                             <button
                               className="btn"
-                              onClick={() => void api.restartWorkspace(ws.id).then(refreshAll)}
+                              onClick={() => void api.deleteWorkspace(repoWs.id).then(refreshAll)}
+                              title="Remove Codespace"
                             >
-                              <Play size={13} /> Start
+                              <Trash2 size={13} />
                             </button>
                           )}
-                          <button
-                            className="btn btn-primary"
-                            onClick={() => onOpenWorkspace(ws, repo)}
-                          >
-                            Enter IDE
+                          <button className="btn btn-primary" onClick={() => void handleLaunchWorkspace(repo)}>
+                            <Play size={13} /> Open IDE
                           </button>
                         </div>
                       </div>

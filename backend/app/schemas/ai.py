@@ -105,3 +105,51 @@ class AuditEventResponse(BaseModel):
     timestamp: datetime
 
     model_config = {"from_attributes": True}
+
+
+class AICommitMessageRequest(BaseModel):
+    provider_config_id: str | None = None
+
+
+class AICommitMessageResponse(BaseModel):
+    commit_message: str
+    rationale: str
+    changed_files: list[str]
+
+
+class AIConflictExplainRequest(BaseModel):
+    path: str = Field(min_length=1, max_length=512)
+    provider_config_id: str | None = None
+
+
+class AIConflictExplainResponse(BaseModel):
+    path: str
+    explanation: str
+    suggested_content: str
+
+
+class AICommitSummaryResponse(BaseModel):
+    summary: str
+    commit_count: int
+
+
+class AIPRDescriptionRequest(BaseModel):
+    source_branch: str = Field(min_length=1, max_length=120)
+    target_branch: str = Field(default="main", min_length=1, max_length=120)
+    provider_config_id: str | None = None
+
+
+class AIPRDescriptionResponse(BaseModel):
+    title: str
+    description: str
+
+
+class AIOnboardingResponse(BaseModel):
+    languages: list[str]
+    frameworks: list[str]
+    folder_structure: list[str]
+    dependencies: list[str]
+    architecture_mermaid: str
+    run_instructions: str
+    configuration_issues: list[str]
+    summary: str
