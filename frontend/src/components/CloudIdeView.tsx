@@ -39,14 +39,51 @@ interface CloudIdeViewProps {
   onBack: () => void;
 }
 
+const LANGUAGE_OPTIONS: { id: string; label: string; ext: string; starter: string }[] = [
+  { id: "python", label: "Python", ext: "py", starter: 'print("Hello from Python!")\n' },
+  { id: "javascript", label: "JavaScript", ext: "js", starter: 'console.log("Hello from JavaScript!");\n' },
+  { id: "typescript", label: "TypeScript", ext: "ts", starter: 'const greeting: string = "Hello from TypeScript!";\nconsole.log(greeting);\n' },
+  { id: "java", label: "Java", ext: "java", starter: 'public class Main {\n    public static void main(String[] args) {\n        System.out.println("Hello from Java!");\n    }\n}\n' },
+  { id: "c", label: "C", ext: "c", starter: '#include <stdio.h>\n\nint main() {\n    printf("Hello from C!\\n");\n    return 0;\n}\n' },
+  { id: "cpp", label: "C++", ext: "cpp", starter: '#include <iostream>\n\nint main() {\n    std::cout << "Hello from C++!" << std::endl;\n    return 0;\n}\n' },
+  { id: "go", label: "Go", ext: "go", starter: 'package main\n\nimport "fmt"\n\nfunc main() {\n\tfmt.Println("Hello from Go!")\n}\n' },
+  { id: "rust", label: "Rust", ext: "rs", starter: 'fn main() {\n    println!("Hello from Rust!");\n}\n' },
+  { id: "php", label: "PHP", ext: "php", starter: '<?php\necho "Hello from PHP!\\n";\n' },
+  { id: "ruby", label: "Ruby", ext: "rb", starter: 'puts "Hello from Ruby!"\n' },
+  { id: "html", label: "HTML", ext: "html", starter: '<!doctype html>\n<html>\n  <body>\n    <h1>Hello from HTML!</h1>\n  </body>\n</html>\n' },
+  { id: "css", label: "CSS", ext: "css", starter: 'body {\n  font-family: system-ui, sans-serif;\n}\n' },
+  { id: "json", label: "JSON", ext: "json", starter: '{\n  "name": "atheon-project"\n}\n' },
+  { id: "markdown", label: "Markdown", ext: "md", starter: '# Notes\n' },
+  { id: "shell", label: "Shell (sh/bash)", ext: "sh", starter: '#!/usr/bin/env sh\necho "Hello from Shell!"\n' },
+  { id: "powershell", label: "PowerShell", ext: "ps1", starter: 'Write-Output "Hello from PowerShell!"\n' },
+  { id: "sql", label: "SQL", ext: "sql", starter: 'SELECT 1;\n' },
+  { id: "yaml", label: "YAML", ext: "yml", starter: 'version: 1\n' },
+  { id: "plaintext", label: "Plain Text", ext: "txt", starter: '' },
+];
+
 function detectLanguage(path: string): string {
-  if (path.endsWith(".py")) return "python";
-  if (path.endsWith(".ts") || path.endsWith(".tsx")) return "typescript";
-  if (path.endsWith(".js") || path.endsWith(".jsx")) return "javascript";
-  if (path.endsWith(".json")) return "json";
-  if (path.endsWith(".html")) return "html";
-  if (path.endsWith(".css")) return "css";
-  if (path.endsWith(".md")) return "markdown";
+  const lower = path.toLowerCase();
+  if (lower.endsWith(".py")) return "python";
+  if (lower.endsWith(".ts") || lower.endsWith(".tsx")) return "typescript";
+  if (lower.endsWith(".js") || lower.endsWith(".jsx") || lower.endsWith(".mjs") || lower.endsWith(".cjs")) return "javascript";
+  if (lower.endsWith(".java")) return "java";
+  if (lower.endsWith(".c") || lower.endsWith(".h")) return "c";
+  if (lower.endsWith(".cpp") || lower.endsWith(".cc") || lower.endsWith(".cxx") || lower.endsWith(".hpp")) return "cpp";
+  if (lower.endsWith(".cs")) return "csharp";
+  if (lower.endsWith(".go")) return "go";
+  if (lower.endsWith(".rs")) return "rust";
+  if (lower.endsWith(".php")) return "php";
+  if (lower.endsWith(".rb")) return "ruby";
+  if (lower.endsWith(".json")) return "json";
+  if (lower.endsWith(".html") || lower.endsWith(".htm")) return "html";
+  if (lower.endsWith(".css") || lower.endsWith(".scss")) return "css";
+  if (lower.endsWith(".md")) return "markdown";
+  if (lower.endsWith(".sh") || lower.endsWith(".bash")) return "shell";
+  if (lower.endsWith(".ps1")) return "powershell";
+  if (lower.endsWith(".sql")) return "sql";
+  if (lower.endsWith(".yml") || lower.endsWith(".yaml")) return "yaml";
+  if (lower.endsWith(".xml") || lower.endsWith(".svg")) return "xml";
+  if (lower.endsWith("dockerfile")) return "dockerfile";
   return "plaintext";
 }
 
@@ -90,6 +127,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [runningFile, setRunningFile] = useState(false);
+  const [languageOverride, setLanguageOverride] = useState<string | null>(null);
   const terminalRef = useRef<TerminalPanelHandle | null>(null);
 
   async function refreshFilesAndGit() {
@@ -129,6 +167,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
       setActiveFile(data.path);
       setEditorContent(data.content);
       setDirty(false);
+      setLanguageOverride(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to read file");
     }
@@ -161,6 +200,27 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
     }
   }
 
+  async function createStarterFile(langId: string) {
+    const opt = LANGUAGE_OPTIONS.find((l) => l.id === langId);
+    if (!opt) return;
+    const baseName = opt.id === "java" ? "Main" : opt.id === "html" ? "index" : "main";
+    let candidate = `${baseName}.${opt.ext}`;
+    const existingNames = new Set(files.map((f) => f.path));
+    let idx = 2;
+    while (existingNames.has(candidate)) {
+      candidate = `${baseName}_${idx}.${opt.ext}`;
+      idx += 1;
+    }
+    try {
+      await api.writeWorkspaceFile(ws.id, candidate, opt.starter);
+      await refreshFilesAndGit();
+      await openFile(candidate);
+      setNotice(`Created ${candidate} (${opt.label})`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create starter file");
+    }
+  }
+
   async function handleRunActiveFile() {
     if (!activeFile) {
       setError("Select or create a file to run");
@@ -174,25 +234,59 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
         setDirty(false);
         await refreshFilesAndGit();
       }
-      const lower = activeFile.toLowerCase();
-      let cmd: string;
-      if (lower.endsWith(".py")) {
-        cmd = `python "${activeFile}"`;
-      } else if (lower.endsWith(".js") || lower.endsWith(".mjs") || lower.endsWith(".cjs")) {
-        cmd = `node "${activeFile}"`;
-      } else if (lower.endsWith(".ts") || lower.endsWith(".tsx")) {
-        cmd = `npx tsx "${activeFile}"`;
-      } else if (lower.endsWith(".ps1")) {
-        cmd = `powershell -File "${activeFile}"`;
-      } else if (lower.endsWith(".sh")) {
-        cmd = `sh "${activeFile}"`;
-      } else if (ws.runtime === "node") {
-        cmd = `node "${activeFile}"`;
-      } else {
-        cmd = `python "${activeFile}"`;
+      const effectiveLang = languageOverride ?? detectLanguage(activeFile);
+      const stem = activeFile.replace(/\.[^/.]+$/, "");
+      let cmd: string | null = null;
+
+      switch (effectiveLang) {
+        case "python":
+          cmd = `python "${activeFile}"`;
+          break;
+        case "javascript":
+          cmd = `node "${activeFile}"`;
+          break;
+        case "typescript":
+          cmd = `npx tsx "${activeFile}"`;
+          break;
+        case "java":
+          cmd = `java "${activeFile}"`;
+          break;
+        case "c":
+          cmd = `gcc "${activeFile}" -o "${stem}.exe"; if ($LASTEXITCODE -eq 0) { & ".\\${stem}.exe" }`;
+          break;
+        case "cpp":
+          cmd = `g++ "${activeFile}" -o "${stem}.exe"; if ($LASTEXITCODE -eq 0) { & ".\\${stem}.exe" }`;
+          break;
+        case "go":
+          cmd = `go run "${activeFile}"`;
+          break;
+        case "rust":
+          cmd = `rustc "${activeFile}" -o "${stem}.exe"; if ($LASTEXITCODE -eq 0) { & ".\\${stem}.exe" }`;
+          break;
+        case "php":
+          cmd = `php "${activeFile}"`;
+          break;
+        case "ruby":
+          cmd = `ruby "${activeFile}"`;
+          break;
+        case "powershell":
+          cmd = `powershell -File "${activeFile}"`;
+          break;
+        case "shell":
+          cmd = `sh "${activeFile}"`;
+          break;
+        case "html":
+          await handleRunApp();
+          return;
+        default:
+          cmd = ws.runtime === "node" ? `node "${activeFile}"` : `python "${activeFile}"`;
+          break;
       }
+
       setBottomTab("terminal");
-      await terminalRef.current?.runCommand(cmd);
+      if (cmd) {
+        await terminalRef.current?.runCommand(cmd);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to run file");
     } finally {
@@ -743,24 +837,68 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                 </div>
               </div>
             ) : (
-              <div style={{ flex: 1, minHeight: 0 }}>
-                <Editor
-                  height="100%"
-                  theme="vs-dark"
-                  path={activeFile ?? "untitled.txt"}
-                  language={detectLanguage(activeFile ?? "")}
-                  value={editorContent}
-                  onChange={(val) => {
-                    setEditorContent(val ?? "");
-                    setDirty(true);
+              <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    padding: "4px 12px",
+                    background: "#0d1320",
+                    borderBottom: "1px solid var(--border)",
+                    fontSize: 12,
                   }}
-                  options={{
-                    minimap: { enabled: false },
-                    fontSize: 13,
-                    automaticLayout: true,
-                    tabSize: 4,
-                  }}
-                />
+                >
+                  <span style={{ color: "var(--text-muted)" }}>
+                    {activeFile ?? "No file selected"}
+                    {dirty ? " *" : ""}
+                  </span>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <span style={{ color: "var(--text-muted)" }}>Language:</span>
+                    <select
+                      className="select"
+                      style={{ width: 145, padding: "2px 6px", fontSize: 12 }}
+                      value={languageOverride ?? detectLanguage(activeFile ?? "")}
+                      onChange={(e) => setLanguageOverride(e.target.value)}
+                    >
+                      {LANGUAGE_OPTIONS.map((lang) => (
+                        <option key={lang.id} value={lang.id}>
+                          {lang.label}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ padding: "2px 8px", fontSize: 11 }}
+                      onClick={() =>
+                        void createStarterFile(languageOverride ?? detectLanguage(activeFile ?? "app.py"))
+                      }
+                      title="Create a new starter file in the selected language"
+                    >
+                      + New File
+                    </button>
+                  </div>
+                </div>
+                <div style={{ flex: 1, minHeight: 0 }}>
+                  <Editor
+                    height="100%"
+                    theme="vs-dark"
+                    path={activeFile ?? "untitled.txt"}
+                    language={languageOverride ?? detectLanguage(activeFile ?? "")}
+                    value={editorContent}
+                    onChange={(val) => {
+                      setEditorContent(val ?? "");
+                      setDirty(true);
+                    }}
+                    options={{
+                      minimap: { enabled: false },
+                      fontSize: 13,
+                      automaticLayout: true,
+                      tabSize: 4,
+                    }}
+                  />
+                </div>
               </div>
             )}
           </div>
