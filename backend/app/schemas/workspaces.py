@@ -19,6 +19,20 @@ class WorkspaceCreateRequest(BaseModel):
     repository_id: str
     runtime: Literal["python", "node", "static"] = "python"
     idle_timeout_seconds: int = Field(default=1200, ge=60, le=86400)
+    cpu_limit: float = Field(default=1.0, ge=0.25, le=4.0)
+    memory_limit: int = Field(default=1024, ge=256, le=8192)
+    storage_limit: int = Field(default=2048, ge=512, le=20480)
+    auto_install: bool = False
+
+
+class WorkspaceResourceUpdateRequest(BaseModel):
+    cpu_limit: float = Field(ge=0.25, le=4.0)
+    memory_limit: int = Field(ge=256, le=8192)
+    storage_limit: int = Field(ge=512, le=20480)
+
+
+class WorkspacePreviewVisibilityRequest(BaseModel):
+    public: bool
 
 
 class WorkspaceResponse(BaseModel):
@@ -30,6 +44,7 @@ class WorkspaceResponse(BaseModel):
     sandbox_id: str | None
     preview_subdomain: str
     preview_port: int | None
+    preview_public: bool = False
     idle_timeout_seconds: int
     created_at: datetime
     last_active_at: datetime
@@ -44,6 +59,12 @@ class WorkspaceFileEntry(BaseModel):
     path: str
     type: Literal["file", "dir"]
     size: int = 0
+
+
+class WorkspaceSearchMatch(BaseModel):
+    path: str
+    line: int
+    text: str
 
 
 class WorkspaceFileReadResponse(BaseModel):

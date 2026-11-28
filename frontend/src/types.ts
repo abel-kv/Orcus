@@ -48,6 +48,12 @@ export interface RepoCommit {
   timestamp: string;
 }
 
+export interface WorkspaceResource {
+  cpu_limit: number;
+  memory_limit: number;
+  storage_limit: number;
+}
+
 export interface Workspace {
   id: string;
   user_id: string;
@@ -57,10 +63,69 @@ export interface Workspace {
   sandbox_id: string | null;
   preview_subdomain: string;
   preview_port: number | null;
+  preview_public?: boolean;
   idle_timeout_seconds: number;
   created_at: string;
   last_active_at: string;
   stopped_at: string | null;
+  resource_limits?: WorkspaceResource | null;
+}
+
+export interface WorkspaceSearchMatch {
+  path: string;
+  line: number;
+  text: string;
+}
+
+export interface PullRequest {
+  id: string;
+  repository_id: string;
+  author_id: string;
+  title: string;
+  description: string;
+  source_branch: string;
+  target_branch: string;
+  status: "open" | "merged" | "closed";
+  created_at: string;
+  merged_at: string | null;
+}
+
+export interface GitConflictFile {
+  path: string;
+  content: string;
+}
+
+export interface AICommitMessageResponse {
+  commit_message: string;
+  rationale: string;
+  changed_files: string[];
+}
+
+export interface AIConflictExplainResponse {
+  path: string;
+  explanation: string;
+  suggested_content: string;
+}
+
+export interface AICommitSummaryResponse {
+  summary: string;
+  commit_count: number;
+}
+
+export interface AIPRDescriptionResponse {
+  title: string;
+  description: string;
+}
+
+export interface AIOnboardingResponse {
+  languages: string[];
+  frameworks: string[];
+  folder_structure: string[];
+  dependencies: string[];
+  architecture_mermaid: string;
+  run_instructions: string;
+  configuration_issues: string[];
+  summary: string;
 }
 
 export interface WorkspaceFileEntry {

@@ -476,6 +476,86 @@ class GitService:
             proc = _run_git(args, cwd=workspace_dir, env_extra=askpass_env, timeout=60)
         return proc.stdout.strip() or "Already up to date."
 
+    def workspace_fetch(
+        self,
+        workspace_dir: Path,
+        *,
+        remote: str = "origin",
+        token: str | None = None,
+    ) -> str:
+        safe_remote = validate_git_ref(remote)
+        with GitAskPassContext(token) as askpass_env:
+            proc = _run_git(["fetch", safe_remote, "--prune"], cwd=workspace_dir, env_extra=askpass_env, timeout=60)
+        return (proc.stdout + proc.stderr).strip() or f"Fetched updates from {safe_remote}"
+
+    def workspace_conflicts(self, workspace_dir: Path) -> list[dict[str, str]]:
+        proc = _run_git(["diff", "--name-only", "--diff-filter=U"], cwd=workspace_dir)
+        conflicts: list[dict[str, str]] = []
+        for rel in proc.stdout.splitlines():
+            cleaned = rel.strip()
+            if not cleaned:
+                continue
+            target = (workspace_dir / cleaned).resolve()
+            content = target.read_text(encoding="utf-8", errors="replace") if target.is_file() else ""
+            conflicts.append({"path": cleaned, "content": content})
+        return conflicts
+
+    def workspace_merge(self, workspace_dir: Path, source_branch: str) -> dict[str, Any]:
+        safe_source = validate_git_ref(source_branch)
+        proc = subprocess.run(
+            ["git", "merge", "--no-ff", safe_source],
+            cwd=str(workspace_dir),
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        if proc.returncode == 0:
+            return {
+                "merged": True,
+                "conflicts": [],
+                "message": (proc.stdout or proc.stderr).strip() or f"Merged {safe_source}",
+            }
+        conflicts = [c["path"] for c in self.workspace_conflicts(workspace_dir)]
+        if conflicts:
+            return {
+                "merged": False,
+                "conflicts": conflicts,
+                "message": f"Merge conflict in: {', '.join(conflicts)}. Resolve conflicts and commit.",
+            }
+        raise GitServiceError((proc.stderr or proc.stdout or "Git merge failed").strip())
+
+    def workspace_resolve_conflict(self, workspace_dir: Path, rel_path: str, resolved_content: str) -> None:
+        root = workspace_dir.resolve()
+        target = (root / rel_path.replace("\\", "/").lstrip("/")).resolve()
+        try:
+            target.relative_to(root)
+        except ValueError as exc:
+            raise GitServiceError("Path escapes workspace") from exc
+        target.write_text(resolved_content, encoding="utf-8")
+        _run_git(["add", "--", rel_path], cwd=workspace_dir)
+
+    def merge_bare_branches(
+        self,
+        *,
+        bare_path: Path,
+        source_branch: str,
+        target_branch: str,
+        author_name: str,
+        author_email: str,
+    ) -> str:
+        safe_src = validate_git_ref(source_branch)
+        safe_dst = validate_git_ref(target_branch)
+        with tempfile.TemporaryDirectory(prefix="atheon_pr_merge_") as tmp:
+            work_dir = Path(tmp) / "repo"
+            _run_git(["clone", "--branch", safe_dst, str(bare_path), str(work_dir)])
+            _run_git(["config", "user.name", author_name], cwd=work_dir)
+            _run_git(["config", "user.email", author_email], cwd=work_dir)
+            _run_git(["merge", "--no-ff", f"origin/{safe_src}", "-m", f"Merge {safe_src} into {safe_dst}"], cwd=work_dir)
+            _run_git(["push", "origin", safe_dst], cwd=work_dir)
+            sha = _run_git(["rev-parse", "HEAD"], cwd=work_dir).stdout.strip()
+        return sha
+
     def workspace_push(
         self,
         workspace_dir: Path,

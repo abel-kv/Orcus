@@ -118,6 +118,48 @@ class GitBranchSwitchRequest(BaseModel):
     name: str = Field(min_length=1, max_length=120)
 
 
+class GitBranchMergeRequest(BaseModel):
+    source_branch: str = Field(min_length=1, max_length=120)
+
+
+class GitMergeResponse(BaseModel):
+    merged: bool
+    conflicts: list[str] = Field(default_factory=list)
+    message: str
+
+
+class GitConflictFile(BaseModel):
+    path: str
+    content: str
+
+
+class GitResolveConflictRequest(BaseModel):
+    path: str = Field(min_length=1, max_length=512)
+    resolved_content: str
+
+
+class PullRequestCreateRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    description: str = Field(default="", max_length=4000)
+    source_branch: str = Field(min_length=1, max_length=120)
+    target_branch: str = Field(default="main", min_length=1, max_length=120)
+
+
+class PullRequestResponse(BaseModel):
+    id: str
+    repository_id: str
+    author_id: str
+    title: str
+    description: str
+    source_branch: str
+    target_branch: str
+    status: str
+    created_at: datetime
+    merged_at: datetime | None
+
+    model_config = {"from_attributes": True}
+
+
 class GitSyncRequest(BaseModel):
     remote: str = Field(default="origin", min_length=1, max_length=64)
     branch: str | None = None

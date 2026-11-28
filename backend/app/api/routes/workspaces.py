@@ -30,10 +30,14 @@ from app.db.models import ExternalGitCredential, Repository, UsageRecord, User, 
 from app.schemas.auth import MessageResponse
 from app.schemas.repos import (
     GitBranchCreateRequest,
+    GitBranchMergeRequest,
     GitBranchSwitchRequest,
     GitCommitRequest,
+    GitConflictFile,
     GitDiffResponse,
+    GitMergeResponse,
     GitPathsRequest,
+    GitResolveConflictRequest,
     GitStatusResponse,
     GitSyncRequest,
     RepoBranchResponse,
@@ -47,9 +51,12 @@ from app.schemas.workspaces import (
     WorkspaceFileReadResponse,
     WorkspaceFileRenameRequest,
     WorkspaceFileWriteRequest,
+    WorkspacePreviewVisibilityRequest,
+    WorkspaceResourceUpdateRequest,
     WorkspaceResponse,
     WorkspaceRunRequest,
     WorkspaceRunResponse,
+    WorkspaceSearchMatch,
 )
 from app.services.git_service import GitServiceError, git_service
 from app.services.workspace_service import ConfirmationRequiredError, WorkspaceError, workspace_manager
@@ -91,6 +98,30 @@ def launch_workspace(
 ) -> WorkspaceResponse:
     repo = get_authorized_repository(payload.repository_id, user=current_user, db=db)
 
+    # Enforce one workspace per repository per user
+    existing_ws = db.scalar(
+        select(Workspace)
+        .where(Workspace.user_id == current_user.id, Workspace.repository_id == repo.id)
+        .order_by(Workspace.created_at.desc())
+    )
+    if existing_ws is not None:
+        if existing_ws.status != "running":
+            try:
+                existing_ws.sandbox_id = workspace_manager.start_workspace(existing_ws)
+                existing_ws.status = "running"
+                existing_ws.stopped_at = None
+            except WorkspaceError as exc:
+                existing_ws.status = "error"
+                db.commit()
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc)
+                ) from exc
+        existing_ws.runtime = payload.runtime
+        _touch_workspace(existing_ws)
+        db.commit()
+        db.refresh(existing_ws)
+        return WorkspaceResponse.model_validate(existing_ws)
+
     active_count = db.scalar(
         select(func.count(Workspace.id)).where(Workspace.user_id == current_user.id)
     ) or 0
@@ -118,9 +149,9 @@ def launch_workspace(
 
     resource = WorkspaceResource(
         workspace_id=ws.id,
-        cpu_limit=settings.workspace_default_cpu_limit,
-        memory_limit=settings.workspace_default_memory_mb,
-        storage_limit=settings.workspace_default_storage_mb,
+        cpu_limit=payload.cpu_limit,
+        memory_limit=payload.memory_limit,
+        storage_limit=payload.storage_limit,
     )
     db.add(resource)
 
@@ -224,6 +255,29 @@ def restart_workspace(
     return WorkspaceResponse.model_validate(ws)
 
 
+@router.delete("/workspaces/{workspace_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_workspace(
+    ws: Workspace = Depends(get_owned_workspace),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> None:
+    workspace_manager.stop_workspace(ws)
+    ws_dir = Path(ws.local_path)
+    if ws_dir.exists():
+        import shutil
+
+        shutil.rmtree(ws_dir, ignore_errors=True)
+    record_audit_event(
+        db,
+        user_id=current_user.id,
+        action="workspace.deleted",
+        resource_type="workspace",
+        resource_id=ws.id,
+    )
+    db.delete(ws)
+    db.commit()
+
+
 # --- File Explorer & Editor CRUD (FR-022) ---
 
 
@@ -236,6 +290,15 @@ def list_workspace_files(
     db.commit()
     entries = workspace_manager.list_files(Path(ws.local_path))
     return [WorkspaceFileEntry(**item) for item in entries]
+
+
+@router.get("/workspaces/{workspace_id}/search", response_model=list[WorkspaceSearchMatch])
+def search_workspace_files(
+    q: str = Query(..., min_length=1, max_length=200),
+    ws: Workspace = Depends(get_owned_workspace),
+) -> list[WorkspaceSearchMatch]:
+    matches = workspace_manager.search_files(Path(ws.local_path), q)
+    return [WorkspaceSearchMatch(**m) for m in matches]
 
 
 @router.get("/workspaces/{workspace_id}/files/read", response_model=WorkspaceFileReadResponse)
@@ -359,7 +422,7 @@ async def proxy_workspace_preview(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Preview target not found")
 
     repo = db.get(Repository, ws.repository_id)
-    if repo and repo.visibility == "private":
+    if not ws.preview_public and repo and repo.visibility == "private":
         # Allow owner via header or ?token= for iframe/new-tab previews
         token_param = request.query_params.get("token")
         authorized_user = current_user
@@ -625,6 +688,103 @@ def pull_workspace_changes(
     _touch_workspace(ws)
     db.commit()
     return MessageResponse(message=output)
+
+
+@router.post("/workspaces/{workspace_id}/git/fetch", response_model=MessageResponse)
+def fetch_workspace_changes(
+    ws: Workspace = Depends(get_owned_workspace),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> MessageResponse:
+    repo = db.get(Repository, ws.repository_id)
+    token = _resolve_repo_token(db, repo, current_user) if repo else None
+    try:
+        output = git_service.workspace_fetch(Path(ws.local_path), token=token)
+    except GitServiceError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    _touch_workspace(ws)
+    db.commit()
+    return MessageResponse(message=output)
+
+
+@router.post("/workspaces/{workspace_id}/git/merge", response_model=GitMergeResponse)
+def merge_workspace_branch(
+    payload: GitBranchMergeRequest,
+    ws: Workspace = Depends(get_owned_workspace),
+    db: Session = Depends(get_db),
+) -> GitMergeResponse:
+    try:
+        res = git_service.workspace_merge(Path(ws.local_path), payload.source_branch)
+    except GitServiceError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    _touch_workspace(ws)
+    db.commit()
+    return GitMergeResponse(**res)
+
+
+@router.get("/workspaces/{workspace_id}/git/conflicts", response_model=list[GitConflictFile])
+def list_workspace_conflicts(ws: Workspace = Depends(get_owned_workspace)) -> list[GitConflictFile]:
+    return [GitConflictFile(**c) for c in git_service.workspace_conflicts(Path(ws.local_path))]
+
+
+@router.post("/workspaces/{workspace_id}/git/conflicts/resolve", response_model=MessageResponse)
+def resolve_workspace_conflict(
+    payload: GitResolveConflictRequest,
+    ws: Workspace = Depends(get_owned_workspace),
+) -> MessageResponse:
+    try:
+        git_service.workspace_resolve_conflict(Path(ws.local_path), payload.path, payload.resolved_content)
+    except GitServiceError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return MessageResponse(message=f"Resolved conflict in {payload.path}")
+
+
+@router.post("/workspaces/{workspace_id}/install-deps", response_model=TerminalExecResponse)
+def install_workspace_dependencies(
+    ws: Workspace = Depends(get_owned_workspace),
+    db: Session = Depends(get_db),
+) -> TerminalExecResponse:
+    try:
+        code, stdout, stderr = workspace_manager.install_dependencies(ws)
+    except WorkspaceError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    _touch_workspace(ws)
+    db.commit()
+    return TerminalExecResponse(exit_code=code, stdout=stdout, stderr=stderr)
+
+
+@router.patch("/workspaces/{workspace_id}/resources", response_model=WorkspaceResponse)
+def update_workspace_resources(
+    payload: WorkspaceResourceUpdateRequest,
+    ws: Workspace = Depends(get_owned_workspace),
+    db: Session = Depends(get_db),
+) -> WorkspaceResponse:
+    if ws.resource_limits is None:
+        ws.resource_limits = WorkspaceResource(
+            workspace_id=ws.id,
+            cpu_limit=payload.cpu_limit,
+            memory_limit=payload.memory_limit,
+            storage_limit=payload.storage_limit,
+        )
+    else:
+        ws.resource_limits.cpu_limit = payload.cpu_limit
+        ws.resource_limits.memory_limit = payload.memory_limit
+        ws.resource_limits.storage_limit = payload.storage_limit
+    db.commit()
+    db.refresh(ws)
+    return WorkspaceResponse.model_validate(ws)
+
+
+@router.post("/workspaces/{workspace_id}/preview-visibility", response_model=WorkspaceResponse)
+def set_preview_visibility(
+    payload: WorkspacePreviewVisibilityRequest,
+    ws: Workspace = Depends(get_owned_workspace),
+    db: Session = Depends(get_db),
+) -> WorkspaceResponse:
+    ws.preview_public = payload.public
+    db.commit()
+    db.refresh(ws)
+    return WorkspaceResponse.model_validate(ws)
 
 
 @router.post("/workspaces/{workspace_id}/git/push", response_model=MessageResponse)

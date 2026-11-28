@@ -1,35 +1,54 @@
 import React, { useEffect, useRef, useState } from "react";
 import Editor, { DiffEditor } from "@monaco-editor/react";
 import {
+  AlertTriangle,
   ArrowLeft,
   Bot,
   Check,
+  Compass,
+  Download,
   ExternalLink,
+  FileCode2,
   FilePlus,
-  FolderTree,
+  Files,
   GitBranch,
-  GitCommit,
+  GitMerge,
+  GitPullRequest,
   Globe,
+  History,
+  Lock,
+  Package,
   Play,
   RefreshCw,
   Save,
+  Search,
   Send,
+  Sliders,
+  Sparkles,
   Square,
   Terminal as TerminalIcon,
   Trash2,
+  Unlock,
   Upload,
   X,
 } from "lucide-react";
 import { api, getStoredToken } from "../api/client";
 import type {
+  AICommitMessageResponse,
+  AIConflictExplainResponse,
   AIDiffProposal,
   AIMessage,
+  AIOnboardingResponse,
   AIProviderConfig,
+  GitConflictFile,
   GitStatus,
+  PullRequest,
   RepoBranch,
+  RepoCommit,
   Repository,
   Workspace,
   WorkspaceFileEntry,
+  WorkspaceSearchMatch,
 } from "../types";
 import { TerminalPanel, type TerminalPanelHandle } from "./TerminalPanel";
 
@@ -39,14 +58,57 @@ interface CloudIdeViewProps {
   onBack: () => void;
 }
 
+const LANGUAGE_OPTIONS: { id: string; label: string; ext: string; starter: string }[] = [
+  { id: "python", label: "Python", ext: "py", starter: 'print("Hello from Python!")\n' },
+  { id: "javascript", label: "JavaScript", ext: "js", starter: 'console.log("Hello from JavaScript!");\n' },
+  { id: "typescript", label: "TypeScript", ext: "ts", starter: 'const greeting: string = "Hello from TypeScript!";\nconsole.log(greeting);\n' },
+  { id: "java", label: "Java", ext: "java", starter: 'public class Main {\n    public static void main(String[] args) {\n        System.out.println("Hello from Java!");\n    }\n}\n' },
+  { id: "c", label: "C", ext: "c", starter: '#include <stdio.h>\n\nint main() {\n    printf("Hello from C!\\n");\n    return 0;\n}\n' },
+  { id: "cpp", label: "C++", ext: "cpp", starter: '#include <iostream>\n\nint main() {\n    std::cout << "Hello from C++!" << std::endl;\n    return 0;\n}\n' },
+  { id: "go", label: "Go", ext: "go", starter: 'package main\n\nimport "fmt"\n\nfunc main() {\n\tfmt.Println("Hello from Go!")\n}\n' },
+  { id: "rust", label: "Rust", ext: "rs", starter: 'fn main() {\n    println!("Hello from Rust!");\n}\n' },
+  { id: "php", label: "PHP", ext: "php", starter: '<?php\necho "Hello from PHP!\\n";\n' },
+  { id: "ruby", label: "Ruby", ext: "rb", starter: 'puts "Hello from Ruby!"\n' },
+  { id: "html", label: "HTML", ext: "html", starter: '<!doctype html>\n<html>\n  <body>\n    <h1>Hello from HTML!</h1>\n  </body>\n</html>\n' },
+  { id: "css", label: "CSS", ext: "css", starter: 'body {\n  font-family: system-ui, sans-serif;\n}\n' },
+  { id: "json", label: "JSON", ext: "json", starter: '{\n  "name": "atheon-project"\n}\n' },
+  { id: "markdown", label: "Markdown", ext: "md", starter: '# Notes\n' },
+  { id: "shell", label: "Shell (sh/bash)", ext: "sh", starter: '#!/usr/bin/env sh\necho "Hello from Shell!"\n' },
+  { id: "powershell", label: "PowerShell", ext: "ps1", starter: 'Write-Output "Hello from PowerShell!"\n' },
+  { id: "sql", label: "SQL", ext: "sql", starter: 'SELECT 1;\n' },
+  { id: "yaml", label: "YAML", ext: "yml", starter: 'version: 1\n' },
+  { id: "plaintext", label: "Plain Text", ext: "txt", starter: '' },
+];
+
+const THEME_OPTIONS: { id: "vs-dark" | "vs" | "hc-black"; label: string }[] = [
+  { id: "vs-dark", label: "Dark+ (VS Code)" },
+  { id: "vs", label: "Light+" },
+  { id: "hc-black", label: "High Contrast" },
+];
+
 function detectLanguage(path: string): string {
-  if (path.endsWith(".py")) return "python";
-  if (path.endsWith(".ts") || path.endsWith(".tsx")) return "typescript";
-  if (path.endsWith(".js") || path.endsWith(".jsx")) return "javascript";
-  if (path.endsWith(".json")) return "json";
-  if (path.endsWith(".html")) return "html";
-  if (path.endsWith(".css")) return "css";
-  if (path.endsWith(".md")) return "markdown";
+  const lower = path.toLowerCase();
+  if (lower.endsWith(".py")) return "python";
+  if (lower.endsWith(".ts") || lower.endsWith(".tsx")) return "typescript";
+  if (lower.endsWith(".js") || lower.endsWith(".jsx") || lower.endsWith(".mjs") || lower.endsWith(".cjs")) return "javascript";
+  if (lower.endsWith(".java")) return "java";
+  if (lower.endsWith(".c") || lower.endsWith(".h")) return "c";
+  if (lower.endsWith(".cpp") || lower.endsWith(".cc") || lower.endsWith(".cxx") || lower.endsWith(".hpp")) return "cpp";
+  if (lower.endsWith(".cs")) return "csharp";
+  if (lower.endsWith(".go")) return "go";
+  if (lower.endsWith(".rs")) return "rust";
+  if (lower.endsWith(".php")) return "php";
+  if (lower.endsWith(".rb")) return "ruby";
+  if (lower.endsWith(".json")) return "json";
+  if (lower.endsWith(".html") || lower.endsWith(".htm")) return "html";
+  if (lower.endsWith(".css") || lower.endsWith(".scss")) return "css";
+  if (lower.endsWith(".md")) return "markdown";
+  if (lower.endsWith(".sh") || lower.endsWith(".bash")) return "shell";
+  if (lower.endsWith(".ps1")) return "powershell";
+  if (lower.endsWith(".sql")) return "sql";
+  if (lower.endsWith(".yml") || lower.endsWith(".yaml")) return "yaml";
+  if (lower.endsWith(".xml") || lower.endsWith(".svg")) return "xml";
+  if (lower.endsWith("dockerfile")) return "dockerfile";
   return "plaintext";
 }
 
@@ -57,22 +119,52 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
 }) => {
   const [ws, setWs] = useState<Workspace>(initialWorkspace);
   const [files, setFiles] = useState<WorkspaceFileEntry[]>([]);
+  const [openTabs, setOpenTabs] = useState<string[]>([]);
   const [activeFile, setActiveFile] = useState<string | null>(null);
   const [editorContent, setEditorContent] = useState<string>("");
   const [dirty, setDirty] = useState(false);
+  const [autoSave, setAutoSave] = useState(true);
+  const [editorTheme, setEditorTheme] = useState<"vs-dark" | "vs" | "hc-black">("vs-dark");
   const [newFilePath, setNewFilePath] = useState("");
-  const [leftTab, setLeftTab] = useState<"files" | "git">("files");
-  const [bottomTab, setBottomTab] = useState<"terminal" | "preview">("terminal");
+  const [leftTab, setLeftTab] = useState<"files" | "search" | "git" | "onboard" | "settings">("files");
+  const [bottomTab, setBottomTab] = useState<"terminal" | "ports">("terminal");
+  const [chatOpen, setChatOpen] = useState(true);
 
-  // Git state
+  // Search state
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<WorkspaceSearchMatch[]>([]);
+  const [searching, setSearching] = useState(false);
+
+  // Git & PR state
   const [gitStatus, setGitStatus] = useState<GitStatus | null>(null);
   const [gitDiffText, setGitDiffText] = useState("");
   const [branches, setBranches] = useState<RepoBranch[]>([]);
+  const [commits, setCommits] = useState<RepoCommit[]>([]);
+  const [conflicts, setConflicts] = useState<GitConflictFile[]>([]);
+  const [pullRequests, setPullRequests] = useState<PullRequest[]>([]);
   const [commitMsg, setCommitMsg] = useState("");
   const [newBranch, setNewBranch] = useState("");
+  const [mergeSourceBranch, setMergeSourceBranch] = useState("");
+  const [prTitle, setPrTitle] = useState("");
+  const [prDescription, setPrDescription] = useState("");
+  const [prSourceBranch, setPrSourceBranch] = useState("");
+  const [prTargetBranch, setPrTargetBranch] = useState("main");
   const [confirmPushOpen, setConfirmPushOpen] = useState(false);
 
-  // Preview state
+  // AI Git & Onboarding state
+  const [aiCommitInfo, setAiCommitInfo] = useState<AICommitMessageResponse | null>(null);
+  const [aiConflictHelp, setAiConflictHelp] = useState<AIConflictExplainResponse | null>(null);
+  const [commitSummary, setCommitSummary] = useState<string | null>(null);
+  const [onboarding, setOnboarding] = useState<AIOnboardingResponse | null>(null);
+  const [intelBusy, setIntelBusy] = useState(false);
+
+  // Cloud resources & dependency install
+  const [cpuLimit, setCpuLimit] = useState<number>(initialWorkspace.resource_limits?.cpu_limit ?? 1.0);
+  const [memoryMb, setMemoryMb] = useState<number>(initialWorkspace.resource_limits?.memory_limit ?? 1024);
+  const [storageMb, setStorageMb] = useState<number>(initialWorkspace.resource_limits?.storage_limit ?? 2048);
+  const [installingDeps, setInstallingDeps] = useState(false);
+
+  // Preview / Ports state
   const [previewUrl, setPreviewUrl] = useState<string | null>(
     initialWorkspace.preview_port ? `/api/preview/${initialWorkspace.preview_subdomain}/` : null
   );
@@ -90,24 +182,33 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [runningFile, setRunningFile] = useState(false);
+  const [languageOverride, setLanguageOverride] = useState<string | null>(null);
   const terminalRef = useRef<TerminalPanelHandle | null>(null);
 
   async function refreshFilesAndGit() {
     try {
-      const [fileList, status, diff, branchList] = await Promise.all([
+      const [fileList, status, diff, branchList, commitList, conflictList] = await Promise.all([
         api.listWorkspaceFiles(ws.id),
         api.gitStatus(ws.id),
         api.gitDiff(ws.id),
         api.gitBranches(ws.id),
+        api.gitCommits(ws.id),
+        api.gitConflicts(ws.id),
       ]);
       setFiles(fileList);
       setGitStatus(status);
       setGitDiffText([diff.staged_diff, diff.diff].filter(Boolean).join("\n"));
       setBranches(branchList);
+      setCommits(commitList);
+      setConflicts(conflictList);
+
+      if (repo?.id) {
+        api.listPullRequests(repo.id).then(setPullRequests).catch(() => {});
+      }
 
       if (!activeFile) {
         const preferred =
-          fileList.find((f) => f.type === "file" && (f.path === "app.py" || f.path === "index.js" || f.path === "index.html")) ??
+          fileList.find((f) => f.type === "file" && (f.path === "app.py" || f.path === "index.js" || f.path === "index.html" || f.path === "README.md")) ??
           fileList.find((f) => f.type === "file");
         if (preferred) {
           await openFile(preferred.path);
@@ -123,14 +224,47 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
     void api.listAIProviders().then(setProviders).catch(() => {});
   }, [ws.id]);
 
+  // Debounced auto-save
+  useEffect(() => {
+    if (!autoSave || !dirty || !activeFile) return;
+    const timer = window.setTimeout(() => {
+      void api
+        .writeWorkspaceFile(ws.id, activeFile, editorContent)
+        .then(() => {
+          setDirty(false);
+          setNotice(`Auto-saved ${activeFile}`);
+        })
+        .catch(() => {});
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [autoSave, dirty, activeFile, editorContent, ws.id]);
+
   async function openFile(path: string) {
     try {
       const data = await api.readWorkspaceFile(ws.id, path);
       setActiveFile(data.path);
+      setOpenTabs((prev) => (prev.includes(data.path) ? prev : [...prev, data.path]));
       setEditorContent(data.content);
       setDirty(false);
+      setLanguageOverride(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to read file");
+    }
+  }
+
+  function closeTab(path: string, e: React.MouseEvent) {
+    e.stopPropagation();
+    const nextTabs = openTabs.filter((t) => t !== path);
+    setOpenTabs(nextTabs);
+    if (activeFile === path) {
+      const next = nextTabs[nextTabs.length - 1] ?? null;
+      if (next) {
+        void openFile(next);
+      } else {
+        setActiveFile(null);
+        setEditorContent("");
+        setDirty(false);
+      }
     }
   }
 
@@ -161,6 +295,86 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
     }
   }
 
+  async function createStarterFile(langId: string) {
+    const opt = LANGUAGE_OPTIONS.find((l) => l.id === langId);
+    if (!opt) return;
+    const baseName = opt.id === "java" ? "Main" : opt.id === "html" ? "index" : "main";
+    let candidate = `${baseName}.${opt.ext}`;
+    const existingNames = new Set(files.map((f) => f.path));
+    let idx = 2;
+    while (existingNames.has(candidate)) {
+      candidate = `${baseName}_${idx}.${opt.ext}`;
+      idx += 1;
+    }
+    try {
+      await api.writeWorkspaceFile(ws.id, candidate, opt.starter);
+      await refreshFilesAndGit();
+      await openFile(candidate);
+      setNotice(`Created ${candidate} (${opt.label})`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create starter file");
+    }
+  }
+
+  async function handleSearch(e: React.FormEvent) {
+    e.preventDefault();
+    if (!searchQuery.trim()) return;
+    setSearching(true);
+    setError(null);
+    try {
+      const res = await api.searchWorkspaceFiles(ws.id, searchQuery.trim());
+      setSearchResults(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Search failed");
+    } finally {
+      setSearching(false);
+    }
+  }
+
+  async function handleInstallDeps() {
+    setInstallingDeps(true);
+    setError(null);
+    try {
+      const res = await api.installWorkspaceDeps(ws.id);
+      if (res.exit_code === 0) {
+        setNotice(res.stdout.trim() || "Dependencies installed");
+      } else {
+        setError(res.stderr.trim() || "Dependency installation failed");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Dependency install failed");
+    } finally {
+      setInstallingDeps(false);
+    }
+  }
+
+  async function handleSaveResources(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      const updated = await api.updateWorkspaceResources(ws.id, {
+        cpu_limit: cpuLimit,
+        memory_limit: memoryMb,
+        storage_limit: storageMb,
+      });
+      setWs(updated);
+      setNotice(`Updated Codespace resources: ${cpuLimit} vCPU, ${memoryMb} MB RAM, ${storageMb} MB storage`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update resources");
+    }
+  }
+
+  async function handleTogglePreviewVisibility() {
+    setError(null);
+    try {
+      const updated = await api.setPreviewVisibility(ws.id, !ws.preview_public);
+      setWs(updated);
+      setNotice(`Preview URL is now ${updated.preview_public ? "Public (shareable)" : "Private (authenticated)"}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update preview visibility");
+    }
+  }
+
   async function handleRunActiveFile() {
     if (!activeFile) {
       setError("Select or create a file to run");
@@ -174,25 +388,59 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
         setDirty(false);
         await refreshFilesAndGit();
       }
-      const lower = activeFile.toLowerCase();
-      let cmd: string;
-      if (lower.endsWith(".py")) {
-        cmd = `python "${activeFile}"`;
-      } else if (lower.endsWith(".js") || lower.endsWith(".mjs") || lower.endsWith(".cjs")) {
-        cmd = `node "${activeFile}"`;
-      } else if (lower.endsWith(".ts") || lower.endsWith(".tsx")) {
-        cmd = `npx tsx "${activeFile}"`;
-      } else if (lower.endsWith(".ps1")) {
-        cmd = `powershell -File "${activeFile}"`;
-      } else if (lower.endsWith(".sh")) {
-        cmd = `sh "${activeFile}"`;
-      } else if (ws.runtime === "node") {
-        cmd = `node "${activeFile}"`;
-      } else {
-        cmd = `python "${activeFile}"`;
+      const effectiveLang = languageOverride ?? detectLanguage(activeFile);
+      const stem = activeFile.replace(/\.[^/.]+$/, "");
+      let cmd: string | null = null;
+
+      switch (effectiveLang) {
+        case "python":
+          cmd = `python "${activeFile}"`;
+          break;
+        case "javascript":
+          cmd = `node "${activeFile}"`;
+          break;
+        case "typescript":
+          cmd = `npx tsx "${activeFile}"`;
+          break;
+        case "java":
+          cmd = `java "${activeFile}"`;
+          break;
+        case "c":
+          cmd = `gcc "${activeFile}" -o "${stem}.exe"; if ($LASTEXITCODE -eq 0) { & ".\\${stem}.exe" }`;
+          break;
+        case "cpp":
+          cmd = `g++ "${activeFile}" -o "${stem}.exe"; if ($LASTEXITCODE -eq 0) { & ".\\${stem}.exe" }`;
+          break;
+        case "go":
+          cmd = `go run "${activeFile}"`;
+          break;
+        case "rust":
+          cmd = `rustc "${activeFile}" -o "${stem}.exe"; if ($LASTEXITCODE -eq 0) { & ".\\${stem}.exe" }`;
+          break;
+        case "php":
+          cmd = `php "${activeFile}"`;
+          break;
+        case "ruby":
+          cmd = `ruby "${activeFile}"`;
+          break;
+        case "powershell":
+          cmd = `powershell -File "${activeFile}"`;
+          break;
+        case "shell":
+          cmd = `sh "${activeFile}"`;
+          break;
+        case "html":
+          await handleRunApp();
+          return;
+        default:
+          cmd = ws.runtime === "node" ? `node "${activeFile}"` : `python "${activeFile}"`;
+          break;
       }
+
       setBottomTab("terminal");
-      await terminalRef.current?.runCommand(cmd);
+      if (cmd) {
+        await terminalRef.current?.runCommand(cmd);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to run file");
     } finally {
@@ -205,8 +453,8 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
     try {
       const res = await api.runWorkspaceApp(ws.id);
       setPreviewUrl(res.preview_url);
-      setBottomTab("preview");
-      setNotice(`Preview live on ${res.preview_subdomain}`);
+      setBottomTab("ports");
+      setNotice(`Port forwarded on ${res.preview_subdomain}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to run application");
     }
@@ -216,7 +464,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
     try {
       await api.stopWorkspaceApp(ws.id);
       setPreviewUrl(null);
-      setNotice("Preview stopped");
+      setNotice("Forwarded port stopped");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to stop preview");
     }
@@ -296,95 +544,214 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
     );
   }
 
+  async function handleAICommitMessage() {
+    setIntelBusy(true);
+    setError(null);
+    try {
+      const res = await api.aiCommitMessage(ws.id, selectedProviderId || null);
+      setCommitMsg(res.commit_message);
+      setAiCommitInfo(res);
+      setNotice("AI generated commit message — review and click Commit to approve");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to generate commit message");
+    } finally {
+      setIntelBusy(false);
+    }
+  }
+
+  async function handleAIExplainConflict(path: string) {
+    setIntelBusy(true);
+    setError(null);
+    try {
+      const res = await api.aiExplainConflict(ws.id, path, selectedProviderId || null);
+      setAiConflictHelp(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to analyze conflict");
+    } finally {
+      setIntelBusy(false);
+    }
+  }
+
+  async function handleAISummarizeCommits() {
+    setIntelBusy(true);
+    setError(null);
+    try {
+      const res = await api.aiSummarizeCommits(ws.id, selectedProviderId || null);
+      setCommitSummary(res.summary);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to summarize commits");
+    } finally {
+      setIntelBusy(false);
+    }
+  }
+
+  async function handleAIGeneratePR() {
+    const src = prSourceBranch.trim() || gitStatus?.branch || "main";
+    const dst = prTargetBranch.trim() || "main";
+    setIntelBusy(true);
+    setError(null);
+    try {
+      const res = await api.aiGeneratePRDescription(ws.id, src, dst, selectedProviderId || null);
+      setPrTitle(res.title);
+      setPrDescription(res.description);
+      setPrSourceBranch(src);
+      setNotice("AI generated PR title & description");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to generate PR description");
+    } finally {
+      setIntelBusy(false);
+    }
+  }
+
+  async function handleRunOnboarding() {
+    setLeftTab("onboard");
+    setIntelBusy(true);
+    setError(null);
+    try {
+      const res = await api.aiOnboardProject(ws.id, selectedProviderId || null);
+      setOnboarding(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Project onboarding failed");
+    } finally {
+      setIntelBusy(false);
+    }
+  }
+
   const token = getStoredToken() || "";
   const tokenizedPreviewUrl = previewUrl
-    ? `${previewUrl}?token=${encodeURIComponent(token)}`
+    ? ws.preview_public
+      ? previewUrl
+      : `${previewUrl}?token=${encodeURIComponent(token)}`
     : null;
+  const activeLanguage = languageOverride ?? detectLanguage(activeFile ?? "");
+  const activeLangLabel =
+    LANGUAGE_OPTIONS.find((l) => l.id === activeLanguage)?.label ?? activeLanguage;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100vh", overflow: "hidden" }}>
-      {/* Top IDE Toolbar (PRD Sec 9.1.B) */}
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        height: "100vh",
+        overflow: "hidden",
+        background: "#1e1e1e",
+        color: "#cccccc",
+      }}
+    >
+      {/* VS Code Top Title Bar */}
       <div
         style={{
+          height: 36,
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
-          padding: "8px 14px",
-          background: "#111827",
-          borderBottom: "1px solid var(--border)",
+          padding: "0 12px",
+          background: "#181818",
+          borderBottom: "1px solid #2b2b2b",
+          fontSize: 12,
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <button className="btn" onClick={onBack}>
-            <ArrowLeft size={14} /> Dashboard
+          <button
+            className="btn"
+            style={{ padding: "3px 8px", fontSize: 12, background: "#252526", borderColor: "#3c3c3c" }}
+            onClick={onBack}
+          >
+            <ArrowLeft size={13} /> Repositories
           </button>
-          <strong style={{ fontSize: 14 }}>{repo?.name ?? "Workspace"}</strong>
-          <span className={`badge badge-${ws.status === "running" ? "running" : "stopped"}`}>
-            {ws.status}
+          <span style={{ color: "#e5e7eb", fontWeight: 600 }}>
+            {repo?.name ?? "Workspace"} [Codespaces: {ws.preview_subdomain}]
           </span>
-          <span className="badge">{ws.runtime}</span>
-          {gitStatus && (
-            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              <GitBranch size={14} color="#60a5fa" />
-              <select
-                className="select"
-                style={{ width: 130, padding: "4px 8px" }}
-                value={gitStatus.branch}
-                onChange={(e) =>
-                  void api.gitSwitchBranch(ws.id, e.target.value).then(refreshFilesAndGit)
-                }
-              >
-                {branches.map((b) => (
-                  <option key={b.name} value={b.name}>
-                    {b.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <button className="btn" onClick={() => void saveCurrentFile()} disabled={!activeFile || !dirty}>
-            <Save size={14} /> {dirty ? "Save *" : "Saved"}
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <button
+            className="btn"
+            style={{ padding: "3px 8px", fontSize: 11, background: autoSave ? "#094771" : "#252526", borderColor: "#3c3c3c" }}
+            onClick={() => setAutoSave((v) => !v)}
+            title="Toggle automatic workspace saving"
+          >
+            Auto-Save: {autoSave ? "ON" : "OFF"}
+          </button>
+          <button
+            className="btn"
+            style={{ padding: "3px 10px", fontSize: 12, background: "#252526", borderColor: "#3c3c3c" }}
+            onClick={() => void saveCurrentFile()}
+            disabled={!activeFile || !dirty}
+          >
+            <Save size={13} /> {dirty ? "Save *" : "Saved"}
+          </button>
+          <button
+            className="btn"
+            style={{ padding: "3px 8px", fontSize: 12, background: "#252526", borderColor: "#3c3c3c" }}
+            onClick={() => void handleInstallDeps()}
+            disabled={installingDeps}
+            title="Install requirements.txt or package.json dependencies"
+          >
+            <Package size={13} /> {installingDeps ? "Installing..." : "Install Deps"}
           </button>
           <button
             className="btn btn-primary"
+            style={{ padding: "3px 10px", fontSize: 12 }}
             onClick={() => void handleRunActiveFile()}
             disabled={!activeFile || runningFile}
             title="Save and execute the active editor file in the sandbox terminal"
           >
-            <Play size={14} /> {runningFile ? "Running..." : "Run File"}
+            <Play size={13} /> {runningFile ? "Running..." : "Run File"}
           </button>
           {previewUrl ? (
             <>
-              <button className="btn btn-danger" onClick={() => void handleStopApp()}>
-                <Square size={14} /> Stop App
+              <button
+                className="btn btn-danger"
+                style={{ padding: "3px 10px", fontSize: 12 }}
+                onClick={() => void handleStopApp()}
+              >
+                <Square size={12} /> Stop Port
               </button>
               <a
                 className="btn"
                 href={tokenizedPreviewUrl ?? "#"}
                 target="_blank"
                 rel="noreferrer"
-                style={{ textDecoration: "none" }}
+                style={{ textDecoration: "none", padding: "3px 10px", fontSize: 12 }}
               >
-                <ExternalLink size={14} /> Preview
+                <ExternalLink size={12} /> Open Preview
               </a>
             </>
           ) : (
-            <button className="btn btn-success" onClick={() => void handleRunApp()}>
-              <Play size={14} /> Run App
+            <button
+              className="btn btn-success"
+              style={{ padding: "3px 10px", fontSize: 12 }}
+              onClick={() => void handleRunApp()}
+            >
+              <Globe size={12} /> Forward Port
             </button>
           )}
           <button
             className="btn"
-            onClick={() =>
-              void (ws.status === "running" ? api.stopWorkspace(ws.id) : api.restartWorkspace(ws.id)).then(
-                setWs
-              )
-            }
+            style={{
+              padding: "3px 8px",
+              fontSize: 12,
+              background: leftTab === "onboard" ? "#094771" : "#252526",
+              borderColor: "#3c3c3c",
+            }}
+            onClick={() => void handleRunOnboarding()}
+            title="AI-powered project onboarding & architecture analysis"
           >
-            {ws.status === "running" ? "Stop Sandbox" : "Start Sandbox"}
+            <Compass size={13} /> Onboard
+          </button>
+          <button
+            className="btn"
+            style={{
+              padding: "3px 8px",
+              fontSize: 12,
+              background: chatOpen ? "#094771" : "#252526",
+              borderColor: "#3c3c3c",
+            }}
+            onClick={() => setChatOpen((v) => !v)}
+            title="Toggle AI Chat Panel"
+          >
+            <Bot size={13} /> Chat
           </button>
         </div>
       </div>
@@ -392,13 +759,14 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
       {(error || notice) && (
         <div
           style={{
-            padding: "6px 14px",
+            padding: "5px 14px",
             fontSize: 12,
-            background: error ? "#450a0a" : "#0f172a",
-            borderBottom: "1px solid var(--border)",
-            color: error ? "#fecaca" : "#93c5fd",
+            background: error ? "#5a1d1d" : "#0e2942",
+            borderBottom: "1px solid #2b2b2b",
+            color: error ? "#f48771" : "#75beff",
             display: "flex",
             justifyContent: "space-between",
+            alignItems: "center",
           }}
         >
           <span>{error ?? notice}</span>
@@ -408,88 +776,253 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
               setError(null);
               setNotice(null);
             }}
-            style={{ background: "none", border: "none", color: "inherit" }}
+            style={{ background: "none", border: "none", color: "inherit", fontSize: 11 }}
           >
             Dismiss
           </button>
         </div>
       )}
 
-      {/* Main 3-Column IDE Workspace */}
+      {/* Main VS Code Codespace Workbench */}
       <div
         style={{
           flex: 1,
           minHeight: 0,
           display: "grid",
-          gridTemplateColumns: "260px 1fr 370px",
+          gridTemplateColumns: chatOpen ? "48px 265px 1fr 340px" : "48px 265px 1fr",
         }}
       >
-        {/* Left Sidebar: Explorer + Git */}
+        {/* 1. Far-Left Activity Bar */}
         <div
           style={{
-            borderRight: "1px solid var(--border)",
-            background: "#0f1522",
+            background: "#181818",
+            borderRight: "1px solid #2b2b2b",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            paddingTop: 8,
+            gap: 4,
+          }}
+        >
+          <button
+            type="button"
+            title="Explorer"
+            onClick={() => setLeftTab("files")}
+            style={{
+              width: 48,
+              height: 44,
+              background: "transparent",
+              border: "none",
+              borderLeft: leftTab === "files" ? "2px solid #0078d4" : "2px solid transparent",
+              color: leftTab === "files" ? "#ffffff" : "#858585",
+              display: "grid",
+              placeItems: "center",
+            }}
+          >
+            <Files size={20} />
+          </button>
+          <button
+            type="button"
+            title="Search across workspace"
+            onClick={() => setLeftTab("search")}
+            style={{
+              width: 48,
+              height: 44,
+              background: "transparent",
+              border: "none",
+              borderLeft: leftTab === "search" ? "2px solid #0078d4" : "2px solid transparent",
+              color: leftTab === "search" ? "#ffffff" : "#858585",
+              display: "grid",
+              placeItems: "center",
+            }}
+          >
+            <Search size={20} />
+          </button>
+          <button
+            type="button"
+            title="Source Control & Pull Requests"
+            onClick={() => setLeftTab("git")}
+            style={{
+              width: 48,
+              height: 44,
+              position: "relative",
+              background: "transparent",
+              border: "none",
+              borderLeft: leftTab === "git" ? "2px solid #0078d4" : "2px solid transparent",
+              color: leftTab === "git" ? "#ffffff" : "#858585",
+              display: "grid",
+              placeItems: "center",
+            }}
+          >
+            <GitBranch size={20} />
+            {(gitStatus?.entries.length ?? 0) > 0 && (
+              <span
+                style={{
+                  position: "absolute",
+                  bottom: 6,
+                  right: 8,
+                  background: "#0078d4",
+                  color: "#fff",
+                  borderRadius: 10,
+                  fontSize: 10,
+                  padding: "0 4px",
+                  lineHeight: "14px",
+                }}
+              >
+                {gitStatus?.entries.length}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            title="AI Project Onboarding"
+            onClick={() => setLeftTab("onboard")}
+            style={{
+              width: 48,
+              height: 44,
+              background: "transparent",
+              border: "none",
+              borderLeft: leftTab === "onboard" ? "2px solid #0078d4" : "2px solid transparent",
+              color: leftTab === "onboard" ? "#ffffff" : "#858585",
+              display: "grid",
+              placeItems: "center",
+            }}
+          >
+            <Compass size={20} />
+          </button>
+          <button
+            type="button"
+            title="Cloud Resources & Settings"
+            onClick={() => setLeftTab("settings")}
+            style={{
+              width: 48,
+              height: 44,
+              background: "transparent",
+              border: "none",
+              borderLeft: leftTab === "settings" ? "2px solid #0078d4" : "2px solid transparent",
+              color: leftTab === "settings" ? "#ffffff" : "#858585",
+              display: "grid",
+              placeItems: "center",
+            }}
+          >
+            <Sliders size={20} />
+          </button>
+          <button
+            type="button"
+            title="Terminal"
+            onClick={() => setBottomTab("terminal")}
+            style={{
+              width: 48,
+              height: 44,
+              background: "transparent",
+              border: "none",
+              borderLeft: "2px solid transparent",
+              color: bottomTab === "terminal" ? "#ffffff" : "#858585",
+              display: "grid",
+              placeItems: "center",
+            }}
+          >
+            <TerminalIcon size={20} />
+          </button>
+          <button
+            type="button"
+            title="Ports / Preview"
+            onClick={() => setBottomTab("ports")}
+            style={{
+              width: 48,
+              height: 44,
+              background: "transparent",
+              border: "none",
+              borderLeft: "2px solid transparent",
+              color: bottomTab === "ports" ? "#ffffff" : "#858585",
+              display: "grid",
+              placeItems: "center",
+            }}
+          >
+            <Globe size={20} />
+          </button>
+        </div>
+
+        {/* 2. Primary Side Bar */}
+        <div
+          style={{
+            borderRight: "1px solid #2b2b2b",
+            background: "#181818",
             display: "flex",
             flexDirection: "column",
             minHeight: 0,
           }}
         >
-          <div style={{ display: "flex", borderBottom: "1px solid var(--border)" }}>
+          <div
+            style={{
+              padding: "8px 12px",
+              fontSize: 11,
+              fontWeight: 600,
+              letterSpacing: 0.8,
+              color: "#bbbbbb",
+              borderBottom: "1px solid #2b2b2b",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+            }}
+          >
+            <span>
+              {leftTab === "files"
+                ? "EXPLORER"
+                : leftTab === "search"
+                  ? "SEARCH"
+                  : leftTab === "git"
+                    ? "SOURCE CONTROL"
+                    : leftTab === "onboard"
+                      ? "AI ONBOARDING"
+                      : "CODESPACE RESOURCES"}
+            </span>
             <button
-              className="btn"
-              style={{
-                flex: 1,
-                borderRadius: 0,
-                border: "none",
-                background: leftTab === "files" ? "#1e293b" : "transparent",
-                justifyContent: "center",
-              }}
-              onClick={() => setLeftTab("files")}
+              type="button"
+              onClick={() => void refreshFilesAndGit()}
+              title="Refresh"
+              style={{ background: "none", border: "none", color: "#bbbbbb", padding: 2 }}
             >
-              <FolderTree size={14} /> Files
-            </button>
-            <button
-              className="btn"
-              style={{
-                flex: 1,
-                borderRadius: 0,
-                border: "none",
-                background: leftTab === "git" ? "#1e293b" : "transparent",
-                justifyContent: "center",
-              }}
-              onClick={() => setLeftTab("git")}
-            >
-              <GitCommit size={14} /> Git ({gitStatus?.entries.length ?? 0})
+              <RefreshCw size={13} />
             </button>
           </div>
 
-          {leftTab === "files" ? (
-            <div style={{ flex: 1, overflowY: "auto", padding: 8, display: "grid", gap: 6, alignContent: "start" }}>
-              <form onSubmit={createNewFile} style={{ display: "flex", gap: 4 }}>
+          {leftTab === "files" && (
+            <div style={{ flex: 1, overflowY: "auto", padding: 8, display: "grid", gap: 4, alignContent: "start" }}>
+              <div
+                style={{
+                  fontSize: 11,
+                  fontWeight: 700,
+                  textTransform: "uppercase",
+                  color: "#cccccc",
+                  padding: "4px 4px 2px",
+                }}
+              >
+                {repo?.name ?? "WORKSPACE"} [{ws.runtime}]
+              </div>
+
+              <form onSubmit={createNewFile} style={{ display: "flex", gap: 4, marginBottom: 4 }}>
                 <input
                   className="input"
-                  style={{ padding: "5px 8px", fontSize: 12 }}
-                  placeholder="new_file.py"
+                  style={{
+                    padding: "4px 8px",
+                    fontSize: 12,
+                    background: "#252526",
+                    borderColor: "#3c3c3c",
+                  }}
+                  placeholder="new_file.py / Main.java"
                   value={newFilePath}
                   onChange={(e) => setNewFilePath(e.target.value)}
                 />
-                <button className="btn" type="submit" title="Create file" style={{ padding: "5px 8px" }}>
-                  <FilePlus size={14} />
-                </button>
                 <button
                   className="btn"
-                  type="button"
-                  onClick={() => void refreshFilesAndGit()}
-                  title="Refresh"
-                  style={{ padding: "5px 8px" }}
+                  type="submit"
+                  title="Create file"
+                  style={{ padding: "4px 8px", background: "#252526", borderColor: "#3c3c3c" }}
                 >
-                  <RefreshCw size={14} />
+                  <FilePlus size={13} />
                 </button>
               </form>
-
-              <div style={{ fontSize: 11, color: "var(--text-muted)", padding: "2px 4px" }}>
-                Check box to attach file to AI context
-              </div>
 
               {files
                 .filter((f) => f.type === "file")
@@ -500,9 +1033,9 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                       display: "flex",
                       alignItems: "center",
                       gap: 6,
-                      padding: "4px 6px",
-                      borderRadius: 6,
-                      background: activeFile === file.path ? "#1e293b" : "transparent",
+                      padding: "3px 6px",
+                      borderRadius: 4,
+                      background: activeFile === file.path ? "#04395e" : "transparent",
                     }}
                   >
                     <input
@@ -511,6 +1044,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                       onChange={() => toggleContextFile(file.path)}
                       title="Include in AI context"
                     />
+                    <FileCode2 size={13} color="#75beff" />
                     <button
                       type="button"
                       onClick={() => void openFile(file.path)}
@@ -520,6 +1054,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                         background: "none",
                         border: "none",
                         fontSize: 12,
+                        color: activeFile === file.path ? "#ffffff" : "#cccccc",
                         overflow: "hidden",
                         textOverflow: "ellipsis",
                         whiteSpace: "nowrap",
@@ -532,7 +1067,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                       onClick={() =>
                         void api.deleteWorkspaceFile(ws.id, file.path).then(refreshFilesAndGit)
                       }
-                      style={{ background: "none", border: "none", color: "#9ca3af" }}
+                      style={{ background: "none", border: "none", color: "#858585", padding: 2 }}
                       title="Delete file"
                     >
                       <Trash2 size={12} />
@@ -540,18 +1075,112 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                   </div>
                 ))}
             </div>
-          ) : (
+          )}
+
+          {leftTab === "search" && (
+            <div style={{ flex: 1, overflowY: "auto", padding: 10, display: "grid", gap: 8, alignContent: "start" }}>
+              <form onSubmit={handleSearch} style={{ display: "flex", gap: 4 }}>
+                <input
+                  className="input"
+                  style={{ padding: "5px 8px", fontSize: 12, background: "#252526", borderColor: "#3c3c3c" }}
+                  placeholder="Search text in files..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                />
+                <button className="btn btn-primary" type="submit" style={{ padding: "5px 10px", fontSize: 12 }}>
+                  {searching ? "..." : "Find"}
+                </button>
+              </form>
+              <div style={{ fontSize: 11, color: "#969696" }}>
+                {searchResults.length} result{searchResults.length === 1 ? "" : "s"}
+              </div>
+              {searchResults.map((m, idx) => (
+                <button
+                  key={`${m.path}-${m.line}-${idx}`}
+                  type="button"
+                  onClick={() => void openFile(m.path)}
+                  style={{
+                    textAlign: "left",
+                    padding: 6,
+                    borderRadius: 4,
+                    background: "#252526",
+                    border: "1px solid #3c3c3c",
+                    display: "grid",
+                    gap: 2,
+                  }}
+                >
+                  <span style={{ fontSize: 11, color: "#75beff", fontWeight: 600 }}>
+                    {m.path}:{m.line}
+                  </span>
+                  <span
+                    style={{
+                      fontSize: 11,
+                      color: "#cccccc",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {m.text}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {leftTab === "git" && (
             <div style={{ flex: 1, overflowY: "auto", padding: 10, display: "grid", gap: 10, alignContent: "start" }}>
+              <div style={{ display: "grid", gap: 4 }}>
+                <label style={{ fontSize: 11, color: "#9ca3af" }}>Current Branch</label>
+                <div style={{ display: "flex", gap: 4 }}>
+                  <select
+                    className="select"
+                    style={{ flex: 1, padding: "4px 8px", fontSize: 12, background: "#252526", borderColor: "#3c3c3c" }}
+                    value={gitStatus?.branch ?? "main"}
+                    onChange={(e) =>
+                      void api.gitSwitchBranch(ws.id, e.target.value).then(refreshFilesAndGit)
+                    }
+                  >
+                    {branches.map((b) => (
+                      <option key={b.name} value={b.name}>
+                        {b.name}
+                      </option>
+                    ))}
+                  </select>
+                  {branches.length > 1 && gitStatus?.branch !== "main" && (
+                    <button
+                      className="btn"
+                      title="Delete current branch (after switching)"
+                      style={{ padding: "4px 6px", fontSize: 11 }}
+                      onClick={() => {
+                        const target = branches.find((b) => !b.is_current)?.name;
+                        if (!target) return;
+                        void api
+                          .gitDeleteBranch(ws.id, target)
+                          .then((r) => {
+                            setNotice(r.message);
+                            void refreshFilesAndGit();
+                          })
+                          .catch((e) => setError(e instanceof Error ? e.message : "Delete failed"));
+                      }}
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  )}
+                </div>
+              </div>
+
               <div style={{ display: "flex", gap: 4 }}>
                 <input
                   className="input"
-                  style={{ fontSize: 12 }}
-                  placeholder="New branch name"
+                  style={{ padding: "4px 8px", fontSize: 12, background: "#252526", borderColor: "#3c3c3c" }}
+                  placeholder="new-branch"
                   value={newBranch}
                   onChange={(e) => setNewBranch(e.target.value)}
                 />
                 <button
                   className="btn"
+                  style={{ padding: "4px 8px", fontSize: 12 }}
                   onClick={() => {
                     if (!newBranch.trim()) return;
                     void api.gitCreateBranch(ws.id, newBranch.trim()).then(() => {
@@ -560,79 +1189,211 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                     });
                   }}
                 >
-                  Create
+                  Branch
                 </button>
               </div>
 
-              <div>
-                <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Changed Files</div>
-                {gitStatus?.entries.length === 0 ? (
-                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>Working tree clean</div>
-                ) : (
-                  <div style={{ display: "grid", gap: 4 }}>
-                    {gitStatus?.entries.map((entry) => (
-                      <div
-                        key={entry.path}
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                          fontSize: 12,
-                          padding: "4px 6px",
-                          background: "#161e2e",
-                          borderRadius: 4,
-                        }}
-                      >
-                        <span>
-                          <code>{entry.index_status}{entry.worktree_status}</code> {entry.path}
-                        </span>
+              {branches.length > 1 && (
+                <div style={{ display: "flex", gap: 4 }}>
+                  <select
+                    className="select"
+                    style={{ flex: 1, padding: "4px 6px", fontSize: 11, background: "#252526", borderColor: "#3c3c3c" }}
+                    value={mergeSourceBranch}
+                    onChange={(e) => setMergeSourceBranch(e.target.value)}
+                  >
+                    <option value="">Merge branch into {gitStatus?.branch}...</option>
+                    {branches
+                      .filter((b) => !b.is_current)
+                      .map((b) => (
+                        <option key={b.name} value={b.name}>
+                          {b.name}
+                        </option>
+                      ))}
+                  </select>
+                  <button
+                    className="btn"
+                    style={{ padding: "4px 8px", fontSize: 11 }}
+                    disabled={!mergeSourceBranch}
+                    onClick={() =>
+                      void api
+                        .gitMergeBranch(ws.id, mergeSourceBranch)
+                        .then((r) => {
+                          if (r.merged) setNotice(r.message);
+                          else setError(r.message);
+                          void refreshFilesAndGit();
+                        })
+                        .catch((e) => setError(e instanceof Error ? e.message : "Merge failed"))
+                    }
+                  >
+                    <GitMerge size={12} />
+                  </button>
+                </div>
+              )}
+
+              {conflicts.length > 0 && (
+                <div style={{ padding: 8, borderRadius: 6, background: "#451a03", border: "1px solid #f59e0b", display: "grid", gap: 6 }}>
+                  <div style={{ fontSize: 11, fontWeight: 600, display: "flex", alignItems: "center", gap: 4 }}>
+                    <AlertTriangle size={13} color="#fbbf24" /> Merge Conflicts ({conflicts.length})
+                  </div>
+                  {conflicts.map((c) => (
+                    <div key={c.path} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 11 }}>
+                      <span>{c.path}</span>
+                      <div style={{ display: "flex", gap: 4 }}>
+                        <button className="btn" style={{ padding: "2px 6px", fontSize: 10 }} onClick={() => void openFile(c.path)}>
+                          Edit
+                        </button>
                         <button
                           className="btn"
-                          style={{ padding: "2px 6px", fontSize: 11 }}
+                          style={{ padding: "2px 6px", fontSize: 10 }}
+                          onClick={() => void handleAIExplainConflict(c.path)}
+                          disabled={intelBusy}
+                        >
+                          <Sparkles size={10} /> AI Fix
+                        </button>
+                        <button
+                          className="btn btn-success"
+                          style={{ padding: "2px 6px", fontSize: 10 }}
                           onClick={() =>
-                            void api.gitStage(ws.id, [entry.path]).then(refreshFilesAndGit)
+                            void api
+                              .gitResolveConflict(ws.id, c.path, activeFile === c.path ? editorContent : c.content)
+                              .then((r) => {
+                                setNotice(r.message);
+                                setAiConflictHelp(null);
+                                void refreshFilesAndGit();
+                              })
                           }
                         >
-                          Stage
+                          Resolve
                         </button>
                       </div>
-                    ))}
+                    </div>
+                  ))}
+                  {aiConflictHelp && (
+                    <div style={{ padding: 6, borderRadius: 4, background: "#1e1b4b", fontSize: 11, display: "grid", gap: 4 }}>
+                      <div>{aiConflictHelp.explanation}</div>
+                      <button
+                        className="btn btn-success"
+                        style={{ padding: "3px 6px", fontSize: 10, justifyContent: "center" }}
+                        onClick={() =>
+                          void api
+                            .gitResolveConflict(ws.id, aiConflictHelp.path, aiConflictHelp.suggested_content)
+                            .then((r) => {
+                              setNotice(r.message);
+                              setAiConflictHelp(null);
+                              void refreshFilesAndGit();
+                            })
+                        }
+                      >
+                        Apply AI Resolution
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 600, marginBottom: 6 }}>
+                  Changes ({gitStatus?.entries.length ?? 0})
+                </div>
+                {(gitStatus?.entries ?? []).map((entry) => (
+                  <div
+                    key={entry.path}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      fontSize: 12,
+                      padding: "3px 0",
+                    }}
+                  >
+                    <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
+                      <code>
+                        {entry.index_status}
+                        {entry.worktree_status}
+                      </code>{" "}
+                      {entry.path}
+                    </span>
+                    <div style={{ display: "flex", gap: 4 }}>
+                      <button
+                        className="btn"
+                        style={{ padding: "2px 6px", fontSize: 11 }}
+                        onClick={() => void api.gitStage(ws.id, [entry.path]).then(refreshFilesAndGit)}
+                      >
+                        Stage
+                      </button>
+                      <button
+                        className="btn"
+                        style={{ padding: "2px 6px", fontSize: 11 }}
+                        onClick={() => void api.gitUnstage(ws.id, [entry.path]).then(refreshFilesAndGit)}
+                      >
+                        Unstage
+                      </button>
+                    </div>
                   </div>
-                )}
+                ))}
               </div>
 
-              <button
-                className="btn"
-                onClick={() => void api.gitStage(ws.id, ["."]).then(refreshFilesAndGit)}
-              >
-                Stage All Changes
-              </button>
+              <div style={{ display: "grid", gap: 6 }}>
+                <div style={{ display: "flex", gap: 4 }}>
+                  <input
+                    className="input"
+                    style={{ flex: 1, padding: "4px 8px", fontSize: 12, background: "#252526", borderColor: "#3c3c3c" }}
+                    placeholder="Commit message"
+                    value={commitMsg}
+                    onChange={(e) => setCommitMsg(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ padding: "4px 8px", fontSize: 11, background: "#1e1b4b", borderColor: "#4f46e5" }}
+                    onClick={() => void handleAICommitMessage()}
+                    disabled={intelBusy}
+                    title="Analyze diff and generate commit message with AI"
+                  >
+                    <Sparkles size={12} /> AI
+                  </button>
+                </div>
+                {aiCommitInfo && (
+                  <div style={{ fontSize: 11, color: "#93c5fd", background: "#0e2942", padding: 6, borderRadius: 4 }}>
+                    {aiCommitInfo.rationale}
+                  </div>
+                )}
+                <button
+                  className="btn btn-primary"
+                  style={{ justifyContent: "center", padding: "5px 8px", fontSize: 12 }}
+                  onClick={() => {
+                    if (!commitMsg.trim()) return;
+                    void api
+                      .gitCommit(ws.id, commitMsg.trim())
+                      .then((r) => {
+                        setNotice(r.message);
+                        setCommitMsg("");
+                        setAiCommitInfo(null);
+                        void refreshFilesAndGit();
+                      })
+                      .catch((e) => setError(e instanceof Error ? e.message : "Commit failed"));
+                  }}
+                >
+                  Approve &amp; Commit
+                </button>
+              </div>
 
-              <textarea
-                className="textarea"
-                rows={2}
-                placeholder="Commit message..."
-                value={commitMsg}
-                onChange={(e) => setCommitMsg(e.target.value)}
-              />
-              <button
-                className="btn btn-primary"
-                disabled={!commitMsg.trim()}
-                onClick={() =>
-                  void api.gitCommit(ws.id, commitMsg.trim()).then(() => {
-                    setCommitMsg("");
-                    setNotice("Committed changes");
-                    void refreshFilesAndGit();
-                  })
-                }
-              >
-                Commit
-              </button>
-
-              <div style={{ display: "flex", gap: 6 }}>
+              <div style={{ display: "flex", gap: 4 }}>
                 <button
                   className="btn"
-                  style={{ flex: 1, justifyContent: "center" }}
+                  style={{ flex: 1, justifyContent: "center", fontSize: 11, padding: "4px 6px" }}
+                  onClick={() =>
+                    void api.gitFetch(ws.id).then((r) => {
+                      setNotice(r.message);
+                      void refreshFilesAndGit();
+                    })
+                  }
+                >
+                  <Download size={11} /> Fetch
+                </button>
+                <button
+                  className="btn"
+                  style={{ flex: 1, justifyContent: "center", fontSize: 11, padding: "4px 6px" }}
                   onClick={() =>
                     void api.gitPull(ws.id).then((r) => {
                       setNotice(r.message);
@@ -644,10 +1405,10 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                 </button>
                 <button
                   className="btn btn-primary"
-                  style={{ flex: 1, justifyContent: "center" }}
+                  style={{ flex: 1, justifyContent: "center", fontSize: 11, padding: "4px 6px" }}
                   onClick={() => setConfirmPushOpen(true)}
                 >
-                  <Upload size={13} /> Push
+                  <Upload size={11} /> Push
                 </button>
               </div>
 
@@ -661,7 +1422,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                     fontSize: 12,
                   }}
                 >
-                  <div>Confirm pushing local commits to origin? (FR-074)</div>
+                  <div>Confirm pushing local commits to origin?</div>
                   <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
                     <button
                       className="btn btn-primary"
@@ -682,6 +1443,180 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                 </div>
               )}
 
+              {/* Pull Requests */}
+              {repo?.id && (
+                <div style={{ borderTop: "1px solid #2b2b2b", paddingTop: 8, display: "grid", gap: 6 }}>
+                  <div style={{ fontSize: 11, fontWeight: 600, display: "flex", alignItems: "center", gap: 5 }}>
+                    <GitPullRequest size={12} color="#75beff" /> Pull Requests ({pullRequests.length})
+                  </div>
+                  <input
+                    className="input"
+                    style={{ padding: "4px 8px", fontSize: 11, background: "#252526", borderColor: "#3c3c3c" }}
+                    placeholder="PR title"
+                    value={prTitle}
+                    onChange={(e) => setPrTitle(e.target.value)}
+                  />
+                  <div style={{ display: "flex", gap: 4 }}>
+                    <input
+                      className="input"
+                      style={{ padding: "4px 6px", fontSize: 11, background: "#252526", borderColor: "#3c3c3c" }}
+                      placeholder="from branch"
+                      value={prSourceBranch}
+                      onChange={(e) => setPrSourceBranch(e.target.value)}
+                    />
+                    <input
+                      className="input"
+                      style={{ padding: "4px 6px", fontSize: 11, background: "#252526", borderColor: "#3c3c3c" }}
+                      placeholder="to (main)"
+                      value={prTargetBranch}
+                      onChange={(e) => setPrTargetBranch(e.target.value)}
+                    />
+                  </div>
+                  <textarea
+                    className="textarea"
+                    rows={2}
+                    style={{ padding: "4px 6px", fontSize: 11, background: "#252526", borderColor: "#3c3c3c" }}
+                    placeholder="PR description (or click AI Generate)"
+                    value={prDescription}
+                    onChange={(e) => setPrDescription(e.target.value)}
+                  />
+                  <div style={{ display: "flex", gap: 4 }}>
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ fontSize: 11, padding: "4px 8px", background: "#1e1b4b", borderColor: "#4f46e5" }}
+                      onClick={() => void handleAIGeneratePR()}
+                      disabled={intelBusy}
+                    >
+                      <Sparkles size={11} /> AI PR
+                    </button>
+                    <button
+                      className="btn"
+                      style={{ flex: 1, fontSize: 11, justifyContent: "center", padding: "4px 8px" }}
+                      onClick={() => {
+                        if (!prTitle.trim() || !prSourceBranch.trim()) return;
+                        void api
+                          .createPullRequest(repo.id, {
+                            title: prTitle.trim(),
+                            description: prDescription.trim(),
+                            source_branch: prSourceBranch.trim(),
+                            target_branch: prTargetBranch.trim() || "main",
+                          })
+                          .then(() => {
+                            setPrTitle("");
+                            setPrDescription("");
+                            setNotice("Pull request created");
+                            void refreshFilesAndGit();
+                          })
+                          .catch((e) => setError(e instanceof Error ? e.message : "PR creation failed"));
+                      }}
+                    >
+                      Create Pull Request
+                    </button>
+                  </div>
+                  {pullRequests.map((pr) => (
+                    <div
+                      key={pr.id}
+                      style={{
+                        padding: 6,
+                        borderRadius: 4,
+                        background: "#252526",
+                        border: "1px solid #3c3c3c",
+                        fontSize: 11,
+                        display: "grid",
+                        gap: 4,
+                      }}
+                    >
+                      <div>
+                        <strong>{pr.title}</strong>{" "}
+                        <span className="badge">{pr.status}</span>
+                      </div>
+                      <div style={{ color: "#969696" }}>
+                        {pr.source_branch} → {pr.target_branch}
+                      </div>
+                      {pr.status === "open" && (
+                        <div style={{ display: "flex", gap: 4 }}>
+                          <button
+                            className="btn btn-success"
+                            style={{ padding: "2px 6px", fontSize: 10 }}
+                            onClick={() =>
+                              void api
+                                .mergePullRequest(repo.id, pr.id)
+                                .then(() => {
+                                  setNotice(`Merged PR: ${pr.title}`);
+                                  void refreshFilesAndGit();
+                                })
+                                .catch((e) => setError(e instanceof Error ? e.message : "Merge failed"))
+                            }
+                          >
+                            Merge PR
+                          </button>
+                          <button
+                            className="btn"
+                            style={{ padding: "2px 6px", fontSize: 10 }}
+                            onClick={() =>
+                              void api.closePullRequest(repo.id, pr.id).then(refreshFilesAndGit)
+                            }
+                          >
+                            Close
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Commit Graph & History */}
+              <div style={{ borderTop: "1px solid #2b2b2b", paddingTop: 8, display: "grid", gap: 6 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <span style={{ fontSize: 11, fontWeight: 600, display: "flex", alignItems: "center", gap: 5 }}>
+                    <History size={12} color="#75beff" /> Commit Graph ({commits.length})
+                  </span>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ padding: "2px 6px", fontSize: 10, background: "#1e1b4b", borderColor: "#4f46e5" }}
+                    onClick={() => void handleAISummarizeCommits()}
+                    disabled={intelBusy}
+                  >
+                    <Sparkles size={10} /> Summarize
+                  </button>
+                </div>
+                {commitSummary && (
+                  <div style={{ padding: 6, borderRadius: 4, background: "#0e2942", fontSize: 11, whiteSpace: "pre-wrap" }}>
+                    {commitSummary}
+                  </div>
+                )}
+                {commits.slice(0, 8).map((c, idx) => (
+                  <div
+                    key={c.sha}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 8,
+                      fontSize: 11,
+                      padding: "2px 0",
+                      borderLeft: "2px solid #0078d4",
+                      paddingLeft: 8,
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: 8,
+                        height: 8,
+                        borderRadius: "50%",
+                        background: idx === 0 ? "#10b981" : "#60a5fa",
+                        flexShrink: 0,
+                      }}
+                    />
+                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      <code>{c.short_sha}</code> {c.message}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
               {gitDiffText && (
                 <pre
                   style={{
@@ -689,9 +1624,9 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                     padding: 8,
                     fontSize: 11,
                     background: "#090d16",
-                    border: "1px solid var(--border)",
-                    borderRadius: 6,
-                    maxHeight: 180,
+                    border: "1px solid #2b2b2b",
+                    borderRadius: 4,
+                    maxHeight: 150,
                     overflow: "auto",
                   }}
                 >
@@ -700,11 +1635,166 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
               )}
             </div>
           )}
+
+          {leftTab === "onboard" && (
+            <div style={{ flex: 1, overflowY: "auto", padding: 10, display: "grid", gap: 10, alignContent: "start", fontSize: 12 }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ justifyContent: "center" }}
+                onClick={() => void handleRunOnboarding()}
+                disabled={intelBusy}
+              >
+                <Sparkles size={13} /> {intelBusy ? "Analyzing..." : "Analyze Project"}
+              </button>
+
+              {!onboarding ? (
+                <div style={{ fontSize: 11, color: "#969696" }}>
+                  Click <strong>Analyze Project</strong> to detect languages, frameworks, dependencies, architecture diagram, run steps, and config issues.
+                </div>
+              ) : (
+                <>
+                  <div style={{ padding: 8, borderRadius: 6, background: "#252526", border: "1px solid #3c3c3c", fontSize: 11 }}>
+                    {onboarding.summary}
+                  </div>
+
+                  <div>
+                    <div style={{ fontSize: 11, fontWeight: 600, marginBottom: 4 }}>Languages &amp; Frameworks</div>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                      {onboarding.languages.map((l) => (
+                        <span key={l} className="badge">{l}</span>
+                      ))}
+                      {onboarding.frameworks.map((f) => (
+                        <span key={f} className="badge badge-running">{f}</span>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div style={{ fontSize: 11, fontWeight: 600, marginBottom: 4 }}>Folder Structure</div>
+                    <div style={{ fontSize: 11, color: "#cccccc", display: "grid", gap: 2 }}>
+                      {onboarding.folder_structure.map((item) => (
+                        <code key={item}>{item}</code>
+                      ))}
+                    </div>
+                  </div>
+
+                  {onboarding.dependencies.length > 0 && (
+                    <div>
+                      <div style={{ fontSize: 11, fontWeight: 600, marginBottom: 4 }}>Dependencies</div>
+                      <div style={{ fontSize: 11, color: "#93c5fd", display: "grid", gap: 2 }}>
+                        {onboarding.dependencies.slice(0, 12).map((d) => (
+                          <code key={d}>{d}</code>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div>
+                    <div style={{ fontSize: 11, fontWeight: 600, marginBottom: 4 }}>Architecture Diagram (Mermaid)</div>
+                    <pre
+                      style={{
+                        margin: 0,
+                        padding: 8,
+                        fontSize: 10,
+                        background: "#090d16",
+                        border: "1px solid #2b2b2b",
+                        borderRadius: 4,
+                        overflow: "auto",
+                      }}
+                    >
+                      {onboarding.architecture_mermaid}
+                    </pre>
+                  </div>
+
+                  <div>
+                    <div style={{ fontSize: 11, fontWeight: 600, marginBottom: 4 }}>How to Run</div>
+                    <div style={{ fontSize: 11, whiteSpace: "pre-wrap", color: "#cccccc" }}>
+                      {onboarding.run_instructions}
+                    </div>
+                  </div>
+
+                  {onboarding.configuration_issues.length > 0 && (
+                    <div style={{ padding: 8, borderRadius: 6, background: "#451a03", border: "1px solid #f59e0b", fontSize: 11 }}>
+                      <div style={{ fontWeight: 600, marginBottom: 4 }}>Configuration Issues</div>
+                      {onboarding.configuration_issues.map((issue, i) => (
+                        <div key={i}>• {issue}</div>
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+
+          {leftTab === "settings" && (
+            <form
+              onSubmit={handleSaveResources}
+              style={{ flex: 1, overflowY: "auto", padding: 12, display: "grid", gap: 10, alignContent: "start" }}
+            >
+              <div style={{ fontSize: 12, fontWeight: 600 }}>Compute &amp; Storage Allocation</div>
+              <label style={{ fontSize: 11, color: "#969696" }}>
+                CPU Cores (0.25 – 4.0)
+                <input
+                  className="input"
+                  type="number"
+                  step="0.25"
+                  min={0.25}
+                  max={4}
+                  value={cpuLimit}
+                  onChange={(e) => setCpuLimit(Number(e.target.value))}
+                  style={{ marginTop: 4, background: "#252526", borderColor: "#3c3c3c" }}
+                />
+              </label>
+              <label style={{ fontSize: 11, color: "#969696" }}>
+                Memory (MB: 256 – 8192)
+                <input
+                  className="input"
+                  type="number"
+                  step={256}
+                  min={256}
+                  max={8192}
+                  value={memoryMb}
+                  onChange={(e) => setMemoryMb(Number(e.target.value))}
+                  style={{ marginTop: 4, background: "#252526", borderColor: "#3c3c3c" }}
+                />
+              </label>
+              <label style={{ fontSize: 11, color: "#969696" }}>
+                Storage (MB: 512 – 20480)
+                <input
+                  className="input"
+                  type="number"
+                  step={512}
+                  min={512}
+                  max={20480}
+                  value={storageMb}
+                  onChange={(e) => setStorageMb(Number(e.target.value))}
+                  style={{ marginTop: 4, background: "#252526", borderColor: "#3c3c3c" }}
+                />
+              </label>
+              <button className="btn btn-primary" type="submit" style={{ justifyContent: "center" }}>
+                Apply Resource Limits
+              </button>
+
+              <div style={{ borderTop: "1px solid #2b2b2b", paddingTop: 10, display: "grid", gap: 6 }}>
+                <div style={{ fontSize: 12, fontWeight: 600 }}>Dependencies</div>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ justifyContent: "center" }}
+                  onClick={() => void handleInstallDeps()}
+                  disabled={installingDeps}
+                >
+                  <Package size={13} /> {installingDeps ? "Installing..." : "Install Project Dependencies"}
+                </button>
+              </div>
+            </form>
+          )}
         </div>
 
-        {/* Center: Monaco Editor / Diff Preview + Bottom Terminal/Preview */}
-        <div style={{ display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0 }}>
-          <div style={{ flex: 1.3, minHeight: 0, display: "flex", flexDirection: "column" }}>
+        {/* 3. Center Editor Group + Bottom Terminal/Ports Panel */}
+        <div style={{ display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0, background: "#1e1e1e" }}>
+          <div style={{ flex: 1.35, minHeight: 0, display: "flex", flexDirection: "column" }}>
             {activeProposal && activeProposal.approval_status === "pending" ? (
               <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
                 <div
@@ -734,7 +1824,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                 <div style={{ flex: 1, minHeight: 0 }}>
                   <DiffEditor
                     height="100%"
-                    theme="vs-dark"
+                    theme={editorTheme}
                     language={detectLanguage(activeProposal.changes[0]?.path ?? "app.py")}
                     original={activeProposal.changes[0]?.original_content ?? ""}
                     modified={activeProposal.changes[0]?.proposed_content ?? ""}
@@ -743,60 +1833,224 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                 </div>
               </div>
             ) : (
-              <div style={{ flex: 1, minHeight: 0 }}>
-                <Editor
-                  height="100%"
-                  theme="vs-dark"
-                  path={activeFile ?? "untitled.txt"}
-                  language={detectLanguage(activeFile ?? "")}
-                  value={editorContent}
-                  onChange={(val) => {
-                    setEditorContent(val ?? "");
-                    setDirty(true);
+              <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
+                {/* VS Code Editor Tabs Bar */}
+                <div
+                  style={{
+                    height: 35,
+                    display: "flex",
+                    alignItems: "center",
+                    background: "#181818",
+                    borderBottom: "1px solid #2b2b2b",
+                    overflowX: "auto",
                   }}
-                  options={{
-                    minimap: { enabled: false },
-                    fontSize: 13,
-                    automaticLayout: true,
-                    tabSize: 4,
+                >
+                  {openTabs.map((tabPath) => {
+                    const isActive = tabPath === activeFile;
+                    return (
+                      <div
+                        key={tabPath}
+                        onClick={() => void openFile(tabPath)}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 8,
+                          height: "100%",
+                          padding: "0 12px",
+                          fontSize: 12,
+                          cursor: "pointer",
+                          background: isActive ? "#1e1e1e" : "#181818",
+                          color: isActive ? "#ffffff" : "#969696",
+                          borderRight: "1px solid #2b2b2b",
+                          borderTop: isActive ? "1px solid #0078d4" : "1px solid transparent",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        <FileCode2 size={13} color="#75beff" />
+                        <span>
+                          {tabPath}
+                          {isActive && dirty ? " ●" : ""}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => closeTab(tabPath, e)}
+                          style={{
+                            background: "none",
+                            border: "none",
+                            color: "#969696",
+                            padding: 0,
+                            display: "grid",
+                            placeItems: "center",
+                          }}
+                        >
+                          <X size={12} />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Breadcrumbs, Language & Theme Bar */}
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    padding: "3px 12px",
+                    background: "#1e1e1e",
+                    borderBottom: "1px solid #2b2b2b",
+                    fontSize: 11,
+                    color: "#969696",
                   }}
-                />
+                >
+                  <span>
+                    {repo?.name ?? "workspace"} &gt; {activeFile ?? "No file selected"}
+                  </span>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <span>Theme:</span>
+                    <select
+                      className="select"
+                      style={{
+                        width: 120,
+                        padding: "1px 6px",
+                        fontSize: 11,
+                        background: "#252526",
+                        borderColor: "#3c3c3c",
+                      }}
+                      value={editorTheme}
+                      onChange={(e) => setEditorTheme(e.target.value as typeof editorTheme)}
+                    >
+                      {THEME_OPTIONS.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.label}
+                        </option>
+                      ))}
+                    </select>
+                    <span>Language:</span>
+                    <select
+                      className="select"
+                      style={{
+                        width: 135,
+                        padding: "1px 6px",
+                        fontSize: 11,
+                        background: "#252526",
+                        borderColor: "#3c3c3c",
+                      }}
+                      value={activeLanguage}
+                      onChange={(e) => setLanguageOverride(e.target.value)}
+                    >
+                      {LANGUAGE_OPTIONS.map((lang) => (
+                        <option key={lang.id} value={lang.id}>
+                          {lang.label}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{
+                        padding: "1px 8px",
+                        fontSize: 11,
+                        background: "#252526",
+                        borderColor: "#3c3c3c",
+                      }}
+                      onClick={() => void createStarterFile(activeLanguage)}
+                      title="Create a new starter file in the selected language"
+                    >
+                      + New File
+                    </button>
+                  </div>
+                </div>
+
+                {/* Monaco Editor */}
+                <div style={{ flex: 1, minHeight: 0 }}>
+                  <Editor
+                    height="100%"
+                    theme={editorTheme}
+                    path={activeFile ?? "untitled.txt"}
+                    language={activeLanguage}
+                    value={editorContent}
+                    onChange={(val) => {
+                      setEditorContent(val ?? "");
+                      setDirty(true);
+                    }}
+                    options={{
+                      minimap: { enabled: true },
+                      fontSize: 13,
+                      automaticLayout: true,
+                      tabSize: 4,
+                    }}
+                  />
+                </div>
               </div>
             )}
           </div>
 
+          {/* Bottom Panel: Terminal & Ports / Preview */}
           <div
             style={{
               flex: 0.9,
-              minHeight: 180,
-              borderTop: "1px solid var(--border)",
+              minHeight: 190,
+              borderTop: "1px solid #2b2b2b",
+              background: "#181818",
               display: "flex",
               flexDirection: "column",
             }}
           >
-            <div style={{ display: "flex", background: "#111827", borderBottom: "1px solid var(--border)" }}>
-              <button
-                className="btn"
-                style={{
-                  borderRadius: 0,
-                  border: "none",
-                  background: bottomTab === "terminal" ? "#1e293b" : "transparent",
-                }}
-                onClick={() => setBottomTab("terminal")}
-              >
-                <TerminalIcon size={14} /> Terminal
-              </button>
-              <button
-                className="btn"
-                style={{
-                  borderRadius: 0,
-                  border: "none",
-                  background: bottomTab === "preview" ? "#1e293b" : "transparent",
-                }}
-                onClick={() => setBottomTab("preview")}
-              >
-                <Globe size={14} /> App Preview {previewUrl ? "(Live)" : ""}
-              </button>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                padding: "0 14px",
+                height: 32,
+                alignItems: "center",
+                borderBottom: "1px solid #2b2b2b",
+                fontSize: 11,
+                fontWeight: 600,
+              }}
+            >
+              <div style={{ display: "flex", gap: 16, height: "100%", alignItems: "center" }}>
+                <button
+                  type="button"
+                  onClick={() => setBottomTab("terminal")}
+                  style={{
+                    height: "100%",
+                    background: "transparent",
+                    border: "none",
+                    borderBottom: bottomTab === "terminal" ? "1px solid #0078d4" : "1px solid transparent",
+                    color: bottomTab === "terminal" ? "#ffffff" : "#969696",
+                    letterSpacing: 0.6,
+                  }}
+                >
+                  TERMINAL
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBottomTab("ports")}
+                  style={{
+                    height: "100%",
+                    background: "transparent",
+                    border: "none",
+                    borderBottom: bottomTab === "ports" ? "1px solid #0078d4" : "1px solid transparent",
+                    color: bottomTab === "ports" ? "#ffffff" : "#969696",
+                    letterSpacing: 0.6,
+                  }}
+                >
+                  PORTS / PREVIEW {previewUrl ? "(1)" : ""}
+                </button>
+              </div>
+
+              {bottomTab === "ports" && (
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ padding: "2px 8px", fontSize: 11, background: "#252526", borderColor: "#3c3c3c" }}
+                  onClick={() => void handleTogglePreviewVisibility()}
+                >
+                  {ws.preview_public ? <Unlock size={11} /> : <Lock size={11} />}{" "}
+                  {ws.preview_public ? "Public URL" : "Private URL"}
+                </button>
+              )}
             </div>
 
             <div style={{ flex: 1, minHeight: 0, position: "relative" }}>
@@ -809,7 +2063,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
               >
                 <TerminalPanel ref={terminalRef} workspaceId={ws.id} />
               </div>
-              {bottomTab === "preview" &&
+              {bottomTab === "ports" &&
                 (tokenizedPreviewUrl ? (
                   <iframe
                     title="ATHEON Workspace App Preview"
@@ -817,112 +2071,215 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                     style={{ width: "100%", height: "100%", border: "none", background: "#ffffff" }}
                   />
                 ) : (
-                  <div style={{ padding: 20, fontSize: 13, color: "var(--text-muted)" }}>
-                    Click <strong>Run App</strong> in the top toolbar to launch and preview your
-                    application on an isolated preview origin.
+                  <div style={{ padding: 20, fontSize: 13, color: "#969696" }}>
+                    <div style={{ marginBottom: 12 }}>
+                      No forwarded ports. Forward a port to access your running services locally.
+                    </div>
+                    <button className="btn btn-success" onClick={() => void handleRunApp()}>
+                      Forward a Port (Run App)
+                    </button>
                   </div>
                 ))}
             </div>
           </div>
         </div>
 
-        {/* Right Panel: Repository-Aware AI Assistant */}
-        <div
-          style={{
-            borderLeft: "1px solid var(--border)",
-            background: "#0f1522",
-            display: "flex",
-            flexDirection: "column",
-            minHeight: 0,
-          }}
-        >
+        {/* 4. Right Panel: VS Code Chat / Build with Agent */}
+        {chatOpen && (
           <div
             style={{
-              padding: "10px 12px",
-              borderBottom: "1px solid var(--border)",
-              display: "grid",
-              gap: 8,
+              borderLeft: "1px solid #2b2b2b",
+              background: "#181818",
+              display: "flex",
+              flexDirection: "column",
+              minHeight: 0,
             }}
           >
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <Bot size={16} color="#60a5fa" />
-              <strong style={{ fontSize: 14 }}>ATHEON AI Assistant</strong>
-            </div>
-            <select
-              className="select"
-              style={{ fontSize: 12 }}
-              value={selectedProviderId}
-              onChange={(e) => setSelectedProviderId(e.target.value)}
+            <div
+              style={{
+                padding: "8px 12px",
+                borderBottom: "1px solid #2b2b2b",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                fontSize: 11,
+                fontWeight: 600,
+                letterSpacing: 0.8,
+                color: "#bbbbbb",
+              }}
             >
-              <option value="">Platform Default Tier (Offline Mock / Server Key)</option>
-              {providers.map((p) => (
-                <option key={p.id} value={p.id}>
-                  BYOK: {p.provider} / {p.model}
-                </option>
-              ))}
-            </select>
-            <div style={{ fontSize: 11, color: "var(--text-muted)" }}>
-              Context:{" "}
-              {contextFiles.length > 0
-                ? contextFiles.join(", ")
-                : activeFile
-                  ? `${activeFile} (auto-attached)`
-                  : "none selected"}
-              {!selectedProviderId && providers.length === 0 && (
-                <div style={{ marginTop: 4, color: "#fbbf24" }}>
-                  Tip: Add a Gemini, OpenAI, Groq, or Ollama key in Dashboard → AI Providers for real code generation.
+              <span>CHAT</span>
+              <button
+                type="button"
+                onClick={() => setChatOpen(false)}
+                style={{ background: "none", border: "none", color: "#bbbbbb", padding: 2 }}
+              >
+                <X size={14} />
+              </button>
+            </div>
+
+            <div
+              style={{
+                flex: 1,
+                overflowY: "auto",
+                padding: 12,
+                display: "flex",
+                flexDirection: "column",
+                gap: 10,
+              }}
+            >
+              {messages.length === 0 ? (
+                <div
+                  style={{
+                    margin: "auto",
+                    textAlign: "center",
+                    padding: "24px 12px",
+                    color: "#969696",
+                  }}
+                >
+                  <Bot size={28} color="#969696" style={{ marginBottom: 8 }} />
+                  <div style={{ fontSize: 15, fontWeight: 600, color: "#cccccc", marginBottom: 4 }}>
+                    Build with Agent
+                  </div>
+                  <div style={{ fontSize: 12 }}>AI responses may be inaccurate</div>
                 </div>
+              ) : (
+                messages.map((m) => (
+                  <div
+                    key={m.id}
+                    style={{
+                      padding: 10,
+                      borderRadius: 6,
+                      background: m.role === "user" ? "#094771" : "#252526",
+                      border: "1px solid #3c3c3c",
+                      fontSize: 12,
+                      whiteSpace: "pre-wrap",
+                    }}
+                  >
+                    <div style={{ fontWeight: 600, marginBottom: 4, color: "#75beff" }}>
+                      {m.role === "user" ? "You" : "ATHEON AI"}
+                    </div>
+                    {m.content}
+                  </div>
+                ))
               )}
             </div>
-          </div>
 
-          <div style={{ flex: 1, overflowY: "auto", padding: 12, display: "grid", gap: 10, alignContent: "start" }}>
-            {messages.length === 0 && (
-              <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                Select repository files in the Explorer, then ask AI to explain code or propose
-                an edit. All proposed changes open in Monaco Diff view for your approval.
+            {/* Bottom Chat Composer Card */}
+            <form
+              onSubmit={handleSendAI}
+              style={{
+                margin: 10,
+                padding: 10,
+                borderRadius: 8,
+                background: "#252526",
+                border: "1px solid #3c3c3c",
+                display: "grid",
+                gap: 8,
+              }}
+            >
+              <div style={{ fontSize: 11, color: "#969696" }}>
+                Context:{" "}
+                <span style={{ color: "#cccccc" }}>
+                  {contextFiles.length > 0
+                    ? contextFiles.join(", ")
+                    : activeFile
+                      ? `${activeFile} (active)`
+                      : "none"}
+                </span>
               </div>
-            )}
-            {messages.map((m) => (
-              <div
-                key={m.id}
+              <textarea
+                className="textarea"
+                rows={2}
                 style={{
-                  padding: 10,
-                  borderRadius: 8,
-                  background: m.role === "user" ? "#1e293b" : "#161e2e",
-                  border: "1px solid var(--border)",
-                  fontSize: 13,
-                  whiteSpace: "pre-wrap",
+                  background: "transparent",
+                  border: "none",
+                  padding: 0,
+                  fontSize: 12,
+                  resize: "none",
+                  outline: "none",
                 }}
-              >
-                <div style={{ fontSize: 11, fontWeight: 700, marginBottom: 4, color: "#93c5fd" }}>
-                  {m.role === "user" ? "You" : "ATHEON AI"}
-                </div>
-                {m.content}
+                placeholder="Ask ATHEON AI (e.g. write a program to find sum)..."
+                value={prompt}
+                onChange={(e) => setPrompt(e.target.value)}
+              />
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+                <select
+                  className="select"
+                  style={{
+                    flex: 1,
+                    fontSize: 11,
+                    padding: "3px 6px",
+                    background: "#1e1e1e",
+                    borderColor: "#3c3c3c",
+                  }}
+                  value={selectedProviderId}
+                  onChange={(e) => setSelectedProviderId(e.target.value)}
+                >
+                  <option value="">Platform Default Tier</option>
+                  {providers.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.provider} / {p.model}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  className="btn btn-primary"
+                  type="submit"
+                  disabled={aiBusy}
+                  style={{ padding: "4px 10px", fontSize: 12 }}
+                >
+                  <Send size={12} /> {aiBusy ? "..." : "Send"}
+                </button>
               </div>
-            ))}
+            </form>
           </div>
+        )}
+      </div>
 
-          <form
-            onSubmit={handleSendAI}
+      {/* VS Code Bottom Status Bar */}
+      <div
+        style={{
+          height: 24,
+          background: "#007acc",
+          color: "#ffffff",
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          padding: "0 10px",
+          fontSize: 11,
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
+            <GitBranch size={12} /> {gitStatus?.branch ?? "main"}
+          </span>
+          <button
+            type="button"
+            onClick={() =>
+              void (ws.status === "running" ? api.stopWorkspace(ws.id) : api.restartWorkspace(ws.id)).then(
+                setWs
+              )
+            }
             style={{
-              padding: 10,
-              borderTop: "1px solid var(--border)",
-              display: "grid",
-              gap: 8,
+              background: "rgba(255,255,255,0.14)",
+              border: "none",
+              color: "#ffffff",
+              padding: "1px 8px",
+              borderRadius: 3,
+              fontSize: 11,
             }}
           >
-            <textarea
-              className="textarea"
-              rows={3}
-              placeholder="Ask about selected files or request a code change..."
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-            />
-            <button className="btn btn-primary" type="submit" disabled={aiBusy} style={{ justifyContent: "center" }}>
-              <Send size={14} /> {aiBusy ? "Thinking..." : "Send to AI"}
-            </button>
-          </form>
+            Codespace: {ws.status} (click to {ws.status === "running" ? "stop" : "start"})
+          </button>
+          <span>
+            {cpuLimit} vCPU • {memoryMb}MB RAM
+          </span>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+          <span>{activeLangLabel}</span>
+          <span>UTF-8</span>
+          <span>ATHEON Codespaces</span>
         </div>
       </div>
     </div>

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import or_, select
@@ -11,10 +12,12 @@ from app.api.deps import get_authorized_repository, get_current_user, get_option
 from app.core.audit import record_audit_event
 from app.core.security import decrypt_secret, encrypt_secret, mask_secret
 from app.db.base import get_db
-from app.db.models import ExternalGitCredential, Repository, User
+from app.db.models import ExternalGitCredential, PullRequest, Repository, User
 from app.schemas.repos import (
     GitCredentialCreateRequest,
     GitCredentialResponse,
+    PullRequestCreateRequest,
+    PullRequestResponse,
     RepoBranchResponse,
     RepoCommitResponse,
     RepoFileContentResponse,
@@ -291,3 +294,96 @@ def get_repository_commits(
     except GitServiceError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     return [RepoCommitResponse(**item) for item in items]
+
+
+@router.get("/{repo_id}/pulls", response_model=list[PullRequestResponse])
+def list_pull_requests(
+    repo_id: str,
+    current_user: User | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+) -> list[PullRequestResponse]:
+    repo = get_authorized_repository(repo_id, user=current_user, db=db)
+    prs = db.scalars(
+        select(PullRequest)
+        .where(PullRequest.repository_id == repo.id)
+        .order_by(PullRequest.created_at.desc())
+    ).all()
+    return [PullRequestResponse.model_validate(p) for p in prs]
+
+
+@router.post("/{repo_id}/pulls", response_model=PullRequestResponse, status_code=status.HTTP_201_CREATED)
+def create_pull_request(
+    repo_id: str,
+    payload: PullRequestCreateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> PullRequestResponse:
+    repo = get_authorized_repository(repo_id, user=current_user, db=db)
+    pr = PullRequest(
+        repository_id=repo.id,
+        author_id=current_user.id,
+        title=payload.title.strip(),
+        description=payload.description.strip(),
+        source_branch=payload.source_branch.strip(),
+        target_branch=payload.target_branch.strip(),
+    )
+    db.add(pr)
+    db.flush()
+    record_audit_event(
+        db,
+        user_id=current_user.id,
+        action="git.pull_request_created",
+        resource_type="pull_request",
+        resource_id=pr.id,
+        metadata={"source": pr.source_branch, "target": pr.target_branch},
+    )
+    db.commit()
+    db.refresh(pr)
+    return PullRequestResponse.model_validate(pr)
+
+
+@router.post("/{repo_id}/pulls/{pr_id}/merge", response_model=PullRequestResponse)
+def merge_pull_request(
+    repo_id: str,
+    pr_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> PullRequestResponse:
+    repo = get_authorized_repository(repo_id, user=current_user, db=db)
+    pr = db.get(PullRequest, pr_id)
+    if pr is None or pr.repository_id != repo.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Pull request not found")
+    if pr.status != "open":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Pull request is {pr.status}")
+    try:
+        git_service.merge_bare_branches(
+            bare_path=Path(repo.local_path),
+            source_branch=pr.source_branch,
+            target_branch=pr.target_branch,
+            author_name=current_user.name,
+            author_email=current_user.email,
+        )
+    except GitServiceError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    pr.status = "merged"
+    pr.merged_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(pr)
+    return PullRequestResponse.model_validate(pr)
+
+
+@router.post("/{repo_id}/pulls/{pr_id}/close", response_model=PullRequestResponse)
+def close_pull_request(
+    repo_id: str,
+    pr_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> PullRequestResponse:
+    repo = get_authorized_repository(repo_id, user=current_user, db=db)
+    pr = db.get(PullRequest, pr_id)
+    if pr is None or pr.repository_id != repo.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Pull request not found")
+    pr.status = "closed"
+    db.commit()
+    db.refresh(pr)
+    return PullRequestResponse.model_validate(pr)

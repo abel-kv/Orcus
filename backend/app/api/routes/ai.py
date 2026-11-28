@@ -26,10 +26,18 @@ from app.db.models import (
 from app.schemas.ai import (
     AIChatRequest,
     AIChatResponse,
+    AICommitMessageRequest,
+    AICommitMessageResponse,
+    AICommitSummaryResponse,
+    AIConflictExplainRequest,
+    AIConflictExplainResponse,
     AIConversationResponse,
     AIDiffFileChange,
     AIDiffProposalResponse,
     AIMessageResponse,
+    AIOnboardingResponse,
+    AIPRDescriptionRequest,
+    AIPRDescriptionResponse,
     AIProviderConfigCreateRequest,
     AIProviderConfigResponse,
 )
@@ -40,6 +48,14 @@ from app.services.ai_gateway import (
     build_context_bundle,
     resolve_provider,
 )
+from app.services.ai_intel import (
+    analyze_project_onboarding,
+    explain_and_suggest_conflict,
+    generate_commit_message,
+    generate_pr_description,
+    summarize_commits,
+)
+from app.services.git_service import GitServiceError
 from app.services.workspace_service import WorkspaceError, workspace_manager
 
 router = APIRouter(prefix="/ai", tags=["ai"])
@@ -406,3 +422,91 @@ def reject_proposal(
     db.commit()
     db.refresh(proposal)
     return _serialize_proposal(proposal)
+
+
+@router.post("/workspaces/{workspace_id}/git/commit-message", response_model=AICommitMessageResponse)
+def ai_generate_commit_message(
+    workspace_id: str,
+    payload: AICommitMessageRequest | None = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> AICommitMessageResponse:
+    ws = db.get(Workspace, workspace_id)
+    if ws is None or ws.user_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+    resolution = resolve_provider(
+        db,
+        user_id=current_user.id,
+        provider_config_id=payload.provider_config_id if payload else None,
+    )
+    return AICommitMessageResponse(**generate_commit_message(ws, resolution))
+
+
+@router.post("/workspaces/{workspace_id}/git/explain-conflict", response_model=AIConflictExplainResponse)
+def ai_explain_conflict(
+    workspace_id: str,
+    payload: AIConflictExplainRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> AIConflictExplainResponse:
+    ws = db.get(Workspace, workspace_id)
+    if ws is None or ws.user_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+    resolution = resolve_provider(db, user_id=current_user.id, provider_config_id=payload.provider_config_id)
+    try:
+        res = explain_and_suggest_conflict(ws, payload.path, resolution)
+    except GitServiceError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    return AIConflictExplainResponse(**res)
+
+
+@router.post("/workspaces/{workspace_id}/git/summarize-commits", response_model=AICommitSummaryResponse)
+def ai_summarize_commits(
+    workspace_id: str,
+    payload: AICommitMessageRequest | None = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> AICommitSummaryResponse:
+    ws = db.get(Workspace, workspace_id)
+    if ws is None or ws.user_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+    resolution = resolve_provider(
+        db,
+        user_id=current_user.id,
+        provider_config_id=payload.provider_config_id if payload else None,
+    )
+    return AICommitSummaryResponse(**summarize_commits(ws, resolution))
+
+
+@router.post("/workspaces/{workspace_id}/git/pr-description", response_model=AIPRDescriptionResponse)
+def ai_generate_pr_description(
+    workspace_id: str,
+    payload: AIPRDescriptionRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> AIPRDescriptionResponse:
+    ws = db.get(Workspace, workspace_id)
+    if ws is None or ws.user_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+    resolution = resolve_provider(db, user_id=current_user.id, provider_config_id=payload.provider_config_id)
+    return AIPRDescriptionResponse(
+        **generate_pr_description(ws, payload.source_branch, payload.target_branch, resolution)
+    )
+
+
+@router.post("/workspaces/{workspace_id}/onboard", response_model=AIOnboardingResponse)
+def ai_onboard_project(
+    workspace_id: str,
+    payload: AICommitMessageRequest | None = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> AIOnboardingResponse:
+    ws = db.get(Workspace, workspace_id)
+    if ws is None or ws.user_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+    resolution = resolve_provider(
+        db,
+        user_id=current_user.id,
+        provider_config_id=payload.provider_config_id if payload else None,
+    )
+    return AIOnboardingResponse(**analyze_project_onboarding(ws, resolution))
