@@ -34,7 +34,20 @@ software teams. The initial release should validate the core workflow:
 **open a repository → launch a cloud IDE → develop with AI → test →
 commit and push**
 ## 2. Product Vision
+All runtime data for the ATHEON system is stored locally under d:\Atheon\backend\data\ (configured in 
+config.py
+):
 
+SQLite Database: 
+atheon.db
+Stores users, password-reset tokens, repository metadata, encrypted Git PATs, workspace records & resource limits, encrypted BYOK AI provider configs, AI conversations/messages/diff proposals, pull requests, usage records, and audit events.
+Hosted Bare Git Repositories: d:\Atheon\backend\data\repos\
+Contains bare Git repositories (<repo_id>.git/) created or imported via ATHEON.
+Active Workspace Clones / Sandbox Files: d:\Atheon\backend\data\workspaces\
+Contains the working directory (<workspace_id>/) for each repository's Codespace/workspace, including your edited source files, installed dependencies, and local .git working tree.
+Browser Session Token: Stored in your browser's localStorage under the key atheon_access_token (see 
+client.ts
+).
 Make software development accessible from any device by bringing
 repositories, development environments, AI assistance, and collaboration
 into a single cloud platform.

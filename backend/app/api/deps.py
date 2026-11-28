@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.security import decode_access_token
 from app.db.base import get_db
-from app.db.models import Repository, User, Workspace
+from app.db.models import Repository, RepositoryPermission, User, Workspace
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -64,6 +65,16 @@ def get_authorized_repository(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Repository not found")
 
     is_owner = user is not None and repo.owner_id == user.id
+    is_collaborator = (
+        user is not None
+        and db.scalar(
+            select(RepositoryPermission).where(
+                RepositoryPermission.repository_id == repo.id,
+                RepositoryPermission.user_id == user.id,
+            )
+        )
+        is not None
+    )
     if require_write:
         if not is_owner:
             raise HTTPException(
@@ -72,7 +83,7 @@ def get_authorized_repository(
             )
         return repo
 
-    if repo.visibility == "public" or is_owner:
+    if repo.visibility == "public" or is_owner or is_collaborator:
         return repo
 
     raise HTTPException(

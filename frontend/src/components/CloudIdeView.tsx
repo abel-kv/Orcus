@@ -8,6 +8,7 @@ import {
   Compass,
   Download,
   ExternalLink,
+  Eye,
   FileCode2,
   FilePlus,
   Files,
@@ -39,6 +40,8 @@ import type {
   AIDiffProposal,
   AIMessage,
   AIOnboardingResponse,
+  AIProjectRunDiagnoseResponse,
+  AIProjectRunPlan,
   AIProviderConfig,
   GitConflictFile,
   GitStatus,
@@ -48,6 +51,7 @@ import type {
   Repository,
   Workspace,
   WorkspaceFileEntry,
+  WorkspaceProjectServiceStatus,
   WorkspaceSearchMatch,
 } from "../types";
 import { TerminalPanel, type TerminalPanelHandle } from "./TerminalPanel";
@@ -112,6 +116,93 @@ function detectLanguage(path: string): string {
   return "plaintext";
 }
 
+function renderMarkdownNodes(md: string): React.ReactNode {
+  const lines = md.split(/\r?\n/);
+  const blocks: React.ReactNode[] = [];
+  let inCode = false;
+  let codeLines: string[] = [];
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (line.trim().startsWith("```")) {
+      if (inCode) {
+        blocks.push(
+          <pre
+            key={`code-${i}`}
+            style={{
+              background: "#070b14",
+              border: "1px solid #1e293b",
+              borderRadius: 6,
+              padding: 12,
+              overflowX: "auto",
+              fontSize: 12,
+              margin: "8px 0",
+            }}
+          >
+            <code>{codeLines.join("\n")}</code>
+          </pre>
+        );
+        codeLines = [];
+        inCode = false;
+      } else {
+        inCode = true;
+      }
+      continue;
+    }
+    if (inCode) {
+      codeLines.push(line);
+      continue;
+    }
+    if (line.startsWith("### ")) {
+      blocks.push(<h3 key={i} style={{ margin: "12px 0 6px", fontSize: 15 }}>{line.slice(4)}</h3>);
+    } else if (line.startsWith("## ")) {
+      blocks.push(
+        <h2 key={i} style={{ margin: "16px 0 8px", fontSize: 18, borderBottom: "1px solid #2b2b2b", paddingBottom: 4 }}>
+          {line.slice(3)}
+        </h2>
+      );
+    } else if (line.startsWith("# ")) {
+      blocks.push(
+        <h1 key={i} style={{ margin: "14px 0 10px", fontSize: 22, borderBottom: "1px solid #2b2b2b", paddingBottom: 6 }}>
+          {line.slice(2)}
+        </h1>
+      );
+    } else if (line.startsWith("> ")) {
+      blocks.push(
+        <blockquote
+          key={i}
+          style={{
+            margin: "6px 0",
+            padding: "4px 12px",
+            borderLeft: "3px solid #3b82f6",
+            color: "#94a3b8",
+          }}
+        >
+          {line.slice(2)}
+        </blockquote>
+      );
+    } else if (line.startsWith("- ") || line.startsWith("* ")) {
+      blocks.push(
+        <div key={i} style={{ paddingLeft: 14, margin: "3px 0", fontSize: 13 }}>
+          • {line.slice(2)}
+        </div>
+      );
+    } else if (line.trim() === "---") {
+      blocks.push(<hr key={i} style={{ border: "none", borderTop: "1px solid #2b2b2b", margin: "12px 0" }} />);
+    } else if (!line.trim()) {
+      blocks.push(<div key={i} style={{ height: 6 }} />);
+    } else {
+      const formatted = line.replace(/\*\*(.+?)\*\*/g, "$1");
+      blocks.push(
+        <p key={i} style={{ margin: "4px 0", fontSize: 13, lineHeight: 1.6 }}>
+          {formatted}
+        </p>
+      );
+    }
+  }
+  return blocks;
+}
+
 export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
   workspace: initialWorkspace,
   repo,
@@ -125,9 +216,10 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
   const [dirty, setDirty] = useState(false);
   const [autoSave, setAutoSave] = useState(true);
   const [editorTheme, setEditorTheme] = useState<"vs-dark" | "vs" | "hc-black">("vs-dark");
+  const [editorMode, setEditorMode] = useState<"code" | "preview">("code");
   const [newFilePath, setNewFilePath] = useState("");
   const [leftTab, setLeftTab] = useState<"files" | "search" | "git" | "onboard" | "settings">("files");
-  const [bottomTab, setBottomTab] = useState<"terminal" | "ports">("terminal");
+  const [bottomTab, setBottomTab] = useState<"terminal" | "ports" | "run-project">("terminal");
   const [chatOpen, setChatOpen] = useState(true);
 
   // Search state
@@ -165,9 +257,24 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
   const [installingDeps, setInstallingDeps] = useState(false);
 
   // Preview / Ports state
+  const [previewPort, setPreviewPort] = useState<number | null>(initialWorkspace.preview_port ?? null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(
     initialWorkspace.preview_port ? `/api/preview/${initialWorkspace.preview_subdomain}/` : null
   );
+  const [appPreviewTabOpen, setAppPreviewTabOpen] = useState(false);
+  const [appPreviewTabActive, setAppPreviewTabActive] = useState(false);
+  const [appPreviewReloadKey, setAppPreviewReloadKey] = useState(0);
+
+  // AI Project Runner state
+  const [runPlan, setRunPlan] = useState<AIProjectRunPlan | null>(null);
+  const [runPlanLoading, setRunPlanLoading] = useState(false);
+  const [projectInstallEnabled, setProjectInstallEnabled] = useState(true);
+  const [projectLaunching, setProjectLaunching] = useState(false);
+  const [projectServices, setProjectServices] = useState<WorkspaceProjectServiceStatus[]>([]);
+  const [projectInstallLogs, setProjectInstallLogs] = useState("");
+  const [selectedServiceLog, setSelectedServiceLog] = useState<string>("");
+  const [diagnoseBusy, setDiagnoseBusy] = useState(false);
+  const [diagnoseResult, setDiagnoseResult] = useState<AIProjectRunDiagnoseResponse | null>(null);
 
   // AI state
   const [providers, setProviders] = useState<AIProviderConfig[]>([]);
@@ -240,6 +347,18 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
   }, [autoSave, dirty, activeFile, editorContent, ws.id]);
 
   async function openFile(path: string) {
+    setAppPreviewTabActive(false);
+    const lower = path.toLowerCase();
+    const isBinaryPreview = lower.endsWith(".pdf") || /\.(png|jpe?g|gif|webp|svg|ico)$/.test(lower);
+    if (isBinaryPreview) {
+      setActiveFile(path);
+      setOpenTabs((prev) => (prev.includes(path) ? prev : [...prev, path]));
+      setEditorContent("");
+      setDirty(false);
+      setLanguageOverride(null);
+      setEditorMode("preview");
+      return;
+    }
     try {
       const data = await api.readWorkspaceFile(ws.id, path);
       setActiveFile(data.path);
@@ -247,6 +366,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
       setEditorContent(data.content);
       setDirty(false);
       setLanguageOverride(null);
+      setEditorMode("code");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to read file");
     }
@@ -452,8 +572,11 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
     setError(null);
     try {
       const res = await api.runWorkspaceApp(ws.id);
+      setPreviewPort(res.preview_port ?? null);
       setPreviewUrl(res.preview_url);
-      setBottomTab("ports");
+      setAppPreviewTabOpen(true);
+      setAppPreviewTabActive(true);
+      setAppPreviewReloadKey((k) => k + 1);
       setNotice(`Port forwarded on ${res.preview_subdomain}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to run application");
@@ -463,10 +586,129 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
   async function handleStopApp() {
     try {
       await api.stopWorkspaceApp(ws.id);
+      setPreviewPort(null);
       setPreviewUrl(null);
+      setProjectServices([]);
       setNotice("Forwarded port stopped");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to stop preview");
+    }
+  }
+
+  useEffect(() => {
+    const anyRunning = projectServices.some((s) => s.status === "running");
+    if (!anyRunning) return;
+    const timer = window.setInterval(async () => {
+      try {
+        const statusRes = await api.getWorkspaceProjectStatus(ws.id);
+        setProjectServices(statusRes.services);
+        if (statusRes.preview_url) {
+          setPreviewPort(statusRes.preview_port ?? null);
+          setPreviewUrl(statusRes.preview_url);
+        }
+      } catch {
+        // ignore transient polling error
+      }
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [projectServices, ws.id]);
+
+  async function handleAnalyzeProjectRun() {
+    setError(null);
+    setDiagnoseResult(null);
+    setBottomTab("run-project");
+    setRunPlanLoading(true);
+    try {
+      const plan = await api.aiProjectRunPlan(ws.id, selectedProviderId || null);
+      setRunPlan(plan);
+      setNotice(`AI Run Plan ready: ${plan.project_type}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to analyze project for running");
+    } finally {
+      setRunPlanLoading(false);
+    }
+  }
+
+  async function handleLaunchProject(overridePlan?: AIProjectRunPlan) {
+    const plan = overridePlan ?? runPlan;
+    if (!plan || plan.services.length === 0) {
+      await handleAnalyzeProjectRun();
+      return;
+    }
+    setError(null);
+    setDiagnoseResult(null);
+    setProjectLaunching(true);
+    setBottomTab("run-project");
+    try {
+      if (dirty && activeFile) {
+        await api.writeWorkspaceFile(ws.id, activeFile, editorContent);
+        setDirty(false);
+      }
+      const res = await api.runWorkspaceProject(ws.id, {
+        install: projectInstallEnabled,
+        install_commands: plan.install_commands,
+        services: plan.services.map((s) => ({
+          name: s.name,
+          cwd: s.cwd || ".",
+          command: s.command,
+          is_primary_preview: s.is_primary_preview,
+        })),
+      });
+      setProjectInstallLogs(res.install_logs);
+      setProjectServices(res.services);
+      if (res.services.length > 0) {
+        setSelectedServiceLog(res.services[0].name);
+      }
+      setPreviewPort(res.preview_port ?? null);
+      setPreviewPort(res.preview_port ?? null);
+      setPreviewUrl(res.preview_url);
+      if (res.preview_url) {
+        setAppPreviewTabOpen(true);
+        setAppPreviewTabActive(true);
+        setAppPreviewReloadKey((k) => k + 1);
+      }
+      setNotice(
+        res.running
+          ? `Project running (${res.services.filter((s) => s.status === "running").length}/${res.services.length} services active)`
+          : "Project started — check service logs below"
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to launch project");
+    } finally {
+      setProjectLaunching(false);
+    }
+  }
+
+  async function handleStopProject() {
+    setError(null);
+    try {
+      await api.stopWorkspaceProject(ws.id);
+      setProjectServices([]);
+      setPreviewPort(null);
+      setPreviewUrl(null);
+      setAppPreviewTabOpen(false);
+      setAppPreviewTabActive(false);
+      setNotice("All project services stopped");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to stop project");
+    }
+  }
+
+  async function handleDiagnoseService(svc: WorkspaceProjectServiceStatus) {
+    setError(null);
+    setDiagnoseBusy(true);
+    try {
+      const res = await api.aiDiagnoseProjectRun(ws.id, {
+        service_name: svc.name,
+        command: svc.command,
+        logs: svc.logs || projectInstallLogs || "Process exited with no output.",
+        provider_config_id: selectedProviderId || null,
+      });
+      setDiagnoseResult(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "AI diagnosis failed");
+    } finally {
+      setDiagnoseBusy(false);
     }
   }
 
@@ -618,11 +860,13 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
   }
 
   const token = getStoredToken() || "";
-  const tokenizedPreviewUrl = previewUrl
-    ? ws.preview_public
-      ? previewUrl
-      : `${previewUrl}?token=${encodeURIComponent(token)}`
-    : null;
+  const tokenizedPreviewUrl = previewPort
+    ? `http://${window.location.hostname}:${previewPort}/`
+    : previewUrl
+      ? ws.preview_public
+        ? previewUrl
+        : `${previewUrl}?token=${encodeURIComponent(token)}`
+      : null;
   const activeLanguage = languageOverride ?? detectLanguage(activeFile ?? "");
   const activeLangLabel =
     LANGUAGE_OPTIONS.find((l) => l.id === activeLanguage)?.label ?? activeLanguage;
@@ -698,6 +942,21 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
             title="Save and execute the active editor file in the sandbox terminal"
           >
             <Play size={13} /> {runningFile ? "Running..." : "Run File"}
+          </button>
+          <button
+            className="btn"
+            style={{
+              padding: "3px 10px",
+              fontSize: 12,
+              background: "linear-gradient(135deg, #2563eb, #7c3aed)",
+              borderColor: "#6366f1",
+              color: "#ffffff",
+            }}
+            onClick={() => void handleAnalyzeProjectRun()}
+            disabled={runPlanLoading || projectLaunching}
+            title="Analyze and run the entire project as a working system with AI"
+          >
+            <Sparkles size={13} /> {runPlanLoading ? "Analyzing..." : projectLaunching ? "Launching..." : "Run Project (AI)"}
           </button>
           {previewUrl ? (
             <>
@@ -940,6 +1199,29 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
             }}
           >
             <Globe size={20} />
+          </button>
+          <button
+            type="button"
+            title="AI Project Runner"
+            onClick={() => {
+              if (!runPlan && projectServices.length === 0) {
+                void handleAnalyzeProjectRun();
+              } else {
+                setBottomTab("run-project");
+              }
+            }}
+            style={{
+              width: 48,
+              height: 44,
+              background: "transparent",
+              border: "none",
+              borderLeft: "2px solid transparent",
+              color: bottomTab === "run-project" ? "#a78bfa" : "#858585",
+              display: "grid",
+              placeItems: "center",
+            }}
+          >
+            <Sparkles size={20} />
           </button>
         </div>
 
@@ -1846,7 +2128,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                   }}
                 >
                   {openTabs.map((tabPath) => {
-                    const isActive = tabPath === activeFile;
+                    const isActive = !appPreviewTabActive && tabPath === activeFile;
                     return (
                       <div
                         key={tabPath}
@@ -1888,6 +2170,46 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                       </div>
                     );
                   })}
+                  {appPreviewTabOpen && tokenizedPreviewUrl && (
+                    <div
+                      onClick={() => setAppPreviewTabActive(true)}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 8,
+                        height: "100%",
+                        padding: "0 12px",
+                        fontSize: 12,
+                        cursor: "pointer",
+                        background: appPreviewTabActive ? "#1e1e1e" : "#181818",
+                        color: appPreviewTabActive ? "#ffffff" : "#969696",
+                        borderRight: "1px solid #2b2b2b",
+                        borderTop: appPreviewTabActive ? "1px solid #10b981" : "1px solid transparent",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      <Globe size={13} color="#10b981" />
+                      <span>App Preview</span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setAppPreviewTabOpen(false);
+                          setAppPreviewTabActive(false);
+                        }}
+                        style={{
+                          background: "none",
+                          border: "none",
+                          color: "#969696",
+                          padding: 0,
+                          display: "grid",
+                          placeItems: "center",
+                        }}
+                      >
+                        <X size={12} />
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {/* Breadcrumbs, Language & Theme Bar */}
@@ -1959,28 +2281,155 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                     >
                       + New File
                     </button>
+                    {activeFile &&
+                      (/\.(md|pdf|png|jpe?g|gif|webp|svg|ico|html?|csv)$/i.test(activeFile)) && (
+                        <button
+                          type="button"
+                          className={`btn ${editorMode === "preview" ? "btn-primary" : ""}`}
+                          style={{ padding: "1px 8px", fontSize: 11 }}
+                          onClick={() => setEditorMode((m) => (m === "code" ? "preview" : "code"))}
+                          title="Toggle rich file preview"
+                        >
+                          <Eye size={11} /> {editorMode === "preview" ? "Code" : "Preview"}
+                        </button>
+                      )}
                   </div>
                 </div>
 
-                {/* Monaco Editor */}
-                <div style={{ flex: 1, minHeight: 0 }}>
-                  <Editor
-                    height="100%"
-                    theme={editorTheme}
-                    path={activeFile ?? "untitled.txt"}
-                    language={activeLanguage}
-                    value={editorContent}
-                    onChange={(val) => {
-                      setEditorContent(val ?? "");
-                      setDirty(true);
-                    }}
-                    options={{
-                      minimap: { enabled: true },
-                      fontSize: 13,
-                      automaticLayout: true,
-                      tabSize: 4,
-                    }}
-                  />
+                {/* Monaco Editor, Rich File Preview, or Live App Preview Tab */}
+                <div style={{ flex: 1, minHeight: 0, overflow: editorMode === "preview" && !appPreviewTabActive ? "auto" : "hidden" }}>
+                  {appPreviewTabActive && tokenizedPreviewUrl ? (
+                    <div style={{ display: "flex", flexDirection: "column", height: "100%", background: "#111827" }}>
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          padding: "6px 12px",
+                          background: "#181818",
+                          borderBottom: "1px solid #2b2b2b",
+                          fontSize: 12,
+                          gap: 10,
+                        }}
+                      >
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, color: "#9ca3af" }}>
+                          <Globe size={13} color="#10b981" />
+                          <span style={{ fontFamily: "monospace", color: "#e5e7eb" }}>
+                            {tokenizedPreviewUrl}
+                          </span>
+                        </div>
+                        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                          <button
+                            type="button"
+                            className="btn"
+                            style={{ padding: "2px 8px", fontSize: 11, background: "#252526", borderColor: "#3c3c3c" }}
+                            onClick={() => setAppPreviewReloadKey((k) => k + 1)}
+                          >
+                            <RefreshCw size={11} /> Reload
+                          </button>
+                          <a
+                            className="btn"
+                            href={tokenizedPreviewUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            style={{ padding: "2px 8px", fontSize: 11, textDecoration: "none", background: "#252526", borderColor: "#3c3c3c" }}
+                          >
+                            <ExternalLink size={11} /> New Browser Tab
+                          </a>
+                        </div>
+                      </div>
+                      <iframe
+                        key={appPreviewReloadKey}
+                        title="ATHEON Live App Preview"
+                        src={tokenizedPreviewUrl}
+                        style={{ width: "100%", flex: 1, border: "none", background: "#ffffff" }}
+                      />
+                    </div>
+                  ) : editorMode === "preview" && activeFile ? (
+                    (() => {
+                      const lower = activeFile.toLowerCase();
+                      const rawUrl = `/api/workspaces/${ws.id}/files/raw?path=${encodeURIComponent(activeFile)}&token=${encodeURIComponent(token)}`;
+                      if (lower.endsWith(".pdf")) {
+                        return (
+                          <iframe
+                            title={activeFile}
+                            src={rawUrl}
+                            style={{ width: "100%", height: "100%", border: "none", background: "#ffffff" }}
+                          />
+                        );
+                      }
+                      if (/\.(png|jpe?g|gif|webp|svg|ico)$/.test(lower)) {
+                        return (
+                          <div style={{ height: "100%", display: "grid", placeItems: "center", padding: 20 }}>
+                            <img src={rawUrl} alt={activeFile} style={{ maxWidth: "100%", maxHeight: "100%", borderRadius: 6 }} />
+                          </div>
+                        );
+                      }
+                      if (lower.endsWith(".html") || lower.endsWith(".htm")) {
+                        return (
+                          <iframe
+                            title={activeFile}
+                            srcDoc={editorContent}
+                            sandbox=""
+                            style={{ width: "100%", height: "100%", border: "none", background: "#ffffff" }}
+                          />
+                        );
+                      }
+                      if (lower.endsWith(".csv")) {
+                        return (
+                          <div style={{ padding: 16, overflowX: "auto" }}>
+                            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+                              <tbody>
+                                {editorContent
+                                  .trim()
+                                  .split(/\r?\n/)
+                                  .slice(0, 100)
+                                  .map((row, rIdx) => (
+                                    <tr key={rIdx} style={{ borderBottom: "1px solid #2b2b2b" }}>
+                                      {row.split(",").map((cell, cIdx) => (
+                                        <td
+                                          key={cIdx}
+                                          style={{
+                                            padding: "6px 10px",
+                                            fontWeight: rIdx === 0 ? 600 : 400,
+                                            background: rIdx === 0 ? "#252526" : "transparent",
+                                          }}
+                                        >
+                                          {cell}
+                                        </td>
+                                      ))}
+                                    </tr>
+                                  ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        );
+                      }
+                      return (
+                        <div style={{ padding: 20, maxWidth: 860 }}>
+                          {renderMarkdownNodes(editorContent)}
+                        </div>
+                      );
+                    })()
+                  ) : (
+                    <Editor
+                      height="100%"
+                      theme={editorTheme}
+                      path={activeFile ?? "untitled.txt"}
+                      language={activeLanguage}
+                      value={editorContent}
+                      onChange={(val) => {
+                        setEditorContent(val ?? "");
+                        setDirty(true);
+                      }}
+                      options={{
+                        minimap: { enabled: true },
+                        fontSize: 13,
+                        automaticLayout: true,
+                        tabSize: 4,
+                      }}
+                    />
+                  )}
                 </div>
               </div>
             )}
@@ -2038,6 +2487,24 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                 >
                   PORTS / PREVIEW {previewUrl ? "(1)" : ""}
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setBottomTab("run-project")}
+                  style={{
+                    height: "100%",
+                    background: "transparent",
+                    border: "none",
+                    borderBottom: bottomTab === "run-project" ? "1px solid #8b5cf6" : "1px solid transparent",
+                    color: bottomTab === "run-project" ? "#ffffff" : "#969696",
+                    letterSpacing: 0.6,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 5,
+                  }}
+                >
+                  <Sparkles size={11} /> PROJECT RUNNER{" "}
+                  {projectServices.some((s) => s.status === "running") ? "(LIVE)" : ""}
+                </button>
               </div>
 
               {bottomTab === "ports" && (
@@ -2080,6 +2547,256 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                     </button>
                   </div>
                 ))}
+              {bottomTab === "run-project" && (
+                <div
+                  style={{
+                    height: "100%",
+                    overflowY: "auto",
+                    padding: 14,
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 12,
+                    fontSize: 12,
+                    color: "#d4d4d4",
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <Sparkles size={15} color="#a78bfa" />
+                      <strong style={{ color: "#ffffff" }}>
+                        {runPlan ? `AI Project Runner — ${runPlan.project_type}` : "AI Project Runner"}
+                      </strong>
+                    </div>
+                    <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                      <button
+                        type="button"
+                        className="btn"
+                        style={{ padding: "4px 10px", fontSize: 11, background: "#252526", borderColor: "#3c3c3c" }}
+                        onClick={() => void handleAnalyzeProjectRun()}
+                        disabled={runPlanLoading || projectLaunching}
+                      >
+                        <RefreshCw size={12} /> {runPlanLoading ? "Analyzing..." : "Re-analyze with AI"}
+                      </button>
+                      {projectServices.some((s) => s.status === "running") ? (
+                        <button
+                          type="button"
+                          className="btn btn-danger"
+                          style={{ padding: "4px 10px", fontSize: 11 }}
+                          onClick={() => void handleStopProject()}
+                        >
+                          <Square size={12} /> Stop Project
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-success"
+                          style={{ padding: "4px 12px", fontSize: 11 }}
+                          onClick={() => void handleLaunchProject()}
+                          disabled={runPlanLoading || projectLaunching || !runPlan}
+                        >
+                          <Play size={12} /> {projectLaunching ? "Launching..." : "Launch Entire System"}
+                        </button>
+                      )}
+                      {tokenizedPreviewUrl && (
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          style={{ padding: "4px 10px", fontSize: 11 }}
+                          onClick={() => {
+                            setAppPreviewTabOpen(true);
+                            setAppPreviewTabActive(true);
+                            setAppPreviewReloadKey((k) => k + 1);
+                          }}
+                        >
+                          <Eye size={12} /> View App Preview
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {runPlanLoading && (
+                    <div style={{ color: "#a78bfa", padding: "8px 0" }}>
+                      Inspecting repository manifests, entrypoints, and dependencies with AI...
+                    </div>
+                  )}
+
+                  {!runPlanLoading && !runPlan && (
+                    <div style={{ color: "#969696" }}>
+                      Click <strong>Run Project (AI)</strong> to detect your project stack, install dependencies, and start all services as a working system.
+                    </div>
+                  )}
+
+                  {runPlan && (
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                      <div style={{ background: "#1e1e1e", border: "1px solid #2b2b2b", borderRadius: 6, padding: 10 }}>
+                        <div style={{ color: "#9cdcfe", fontWeight: 600, marginBottom: 4 }}>AI Execution Plan</div>
+                        <div style={{ color: "#cccccc", marginBottom: 8 }}>{runPlan.summary}</div>
+                        {runPlan.env_notes.length > 0 && (
+                          <div style={{ color: "#fbbf24", fontSize: 11, marginBottom: 8 }}>
+                            {runPlan.env_notes.join(" ")}
+                          </div>
+                        )}
+                        {runPlan.install_commands.length > 0 && (
+                          <label style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 8, cursor: "pointer" }}>
+                            <input
+                              type="checkbox"
+                              checked={projectInstallEnabled}
+                              onChange={(e) => setProjectInstallEnabled(e.target.checked)}
+                            />
+                            <span>Install dependencies: <code>{runPlan.install_commands.join(" && ")}</code></span>
+                          </label>
+                        )}
+                        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                          {runPlan.services.map((svc, idx) => (
+                            <div
+                              key={`${svc.name}-${idx}`}
+                              style={{
+                                display: "grid",
+                                gridTemplateColumns: "90px 80px 1fr",
+                                gap: 6,
+                                alignItems: "center",
+                              }}
+                            >
+                              <span style={{ color: svc.is_primary_preview ? "#4ade80" : "#e5e7eb", fontWeight: 600 }}>
+                                {svc.name} {svc.is_primary_preview ? "★" : ""}
+                              </span>
+                              <input
+                                value={svc.cwd}
+                                onChange={(e) => {
+                                  const next = [...runPlan.services];
+                                  next[idx] = { ...svc, cwd: e.target.value };
+                                  setRunPlan({ ...runPlan, services: next });
+                                }}
+                                style={{
+                                  background: "#111827",
+                                  border: "1px solid #374151",
+                                  color: "#e5e7eb",
+                                  borderRadius: 4,
+                                  padding: "3px 6px",
+                                  fontSize: 11,
+                                }}
+                                title="Working directory"
+                              />
+                              <input
+                                value={svc.command}
+                                onChange={(e) => {
+                                  const next = [...runPlan.services];
+                                  next[idx] = { ...svc, command: e.target.value };
+                                  setRunPlan({ ...runPlan, services: next });
+                                }}
+                                style={{
+                                  background: "#111827",
+                                  border: "1px solid #374151",
+                                  color: "#e5e7eb",
+                                  borderRadius: 4,
+                                  padding: "3px 6px",
+                                  fontSize: 11,
+                                  fontFamily: "monospace",
+                                }}
+                                title="Service start command ({PORT} is auto-assigned)"
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div style={{ background: "#111318", border: "1px solid #2b2b2b", borderRadius: 6, padding: 10, display: "flex", flexDirection: "column", minHeight: 130 }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                            {projectServices.map((svc) => (
+                              <button
+                                key={svc.name}
+                                type="button"
+                                onClick={() => setSelectedServiceLog(svc.name)}
+                                style={{
+                                  padding: "2px 8px",
+                                  borderRadius: 4,
+                                  fontSize: 11,
+                                  border: "1px solid #374151",
+                                  background: selectedServiceLog === svc.name ? "#1f2937" : "transparent",
+                                  color: svc.status === "running" ? "#4ade80" : "#f87171",
+                                }}
+                              >
+                                {svc.name} ({svc.status === "running" ? `:${svc.port}` : `exited ${svc.exit_code ?? ""}`})
+                              </button>
+                            ))}
+                          </div>
+                          {(() => {
+                            const activeSvc = projectServices.find((s) => s.name === selectedServiceLog) ?? projectServices[0];
+                            if (activeSvc && activeSvc.status === "exited") {
+                              return (
+                                <button
+                                  type="button"
+                                  className="btn"
+                                  style={{ padding: "2px 8px", fontSize: 11, background: "#312e81", borderColor: "#6366f1", color: "#fff" }}
+                                  onClick={() => void handleDiagnoseService(activeSvc)}
+                                  disabled={diagnoseBusy}
+                                >
+                                  <Sparkles size={11} /> {diagnoseBusy ? "Diagnosing..." : "AI Diagnose & Fix"}
+                                </button>
+                              );
+                            }
+                            return null;
+                          })()}
+                        </div>
+                        {diagnoseResult && (
+                          <div style={{ background: "#1e1b4b", border: "1px solid #4338ca", borderRadius: 4, padding: 8, marginBottom: 6, fontSize: 11 }}>
+                            <div style={{ color: "#c7d2fe", marginBottom: 4 }}>
+                              <strong>AI Diagnosis:</strong> {diagnoseResult.diagnosis}
+                            </div>
+                            {(diagnoseResult.suggested_command || diagnoseResult.suggested_install_commands.length > 0) && (
+                              <button
+                                type="button"
+                                className="btn btn-primary"
+                                style={{ padding: "2px 8px", fontSize: 11 }}
+                                onClick={() => {
+                                  if (!runPlan) return;
+                                  const nextServices = runPlan.services.map((s) =>
+                                    s.name === selectedServiceLog && diagnoseResult.suggested_command
+                                      ? { ...s, command: diagnoseResult.suggested_command }
+                                      : s
+                                  );
+                                  const updatedPlan: AIProjectRunPlan = {
+                                    ...runPlan,
+                                    install_commands:
+                                      diagnoseResult.suggested_install_commands.length > 0
+                                        ? diagnoseResult.suggested_install_commands
+                                        : runPlan.install_commands,
+                                    services: nextServices,
+                                  };
+                                  setRunPlan(updatedPlan);
+                                  void handleLaunchProject(updatedPlan);
+                                }}
+                              >
+                                Apply Fix & Relaunch
+                              </button>
+                            )}
+                          </div>
+                        )}
+                        <pre
+                          style={{
+                            margin: 0,
+                            flex: 1,
+                            maxHeight: 150,
+                            overflowY: "auto",
+                            fontSize: 11,
+                            color: "#a5b4fc",
+                            whiteSpace: "pre-wrap",
+                          }}
+                        >
+                          {(() => {
+                            const activeSvc = projectServices.find((s) => s.name === selectedServiceLog) ?? projectServices[0];
+                            if (activeSvc) {
+                              return activeSvc.logs || `[${activeSvc.name}] Started on port ${activeSvc.port} (${activeSvc.command}) — waiting for output...`;
+                            }
+                            return projectInstallLogs || "Ready to launch. Click 'Launch Entire System' to start.";
+                          })()}
+                        </pre>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </div>

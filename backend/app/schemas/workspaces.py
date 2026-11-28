@@ -103,3 +103,37 @@ class WorkspaceRunResponse(BaseModel):
     preview_port: int | None
     preview_url: str | None
     command: str | None = None
+
+
+class WorkspaceProjectServiceInput(BaseModel):
+    name: str = Field(min_length=1, max_length=64)
+    cwd: str = Field(default=".", max_length=256)
+    command: str = Field(min_length=1, max_length=500)
+    is_primary_preview: bool = False
+
+
+class WorkspaceRunProjectRequest(BaseModel):
+    install: bool = True
+    install_commands: list[str] = Field(default_factory=list, max_length=10)
+    services: list[WorkspaceProjectServiceInput] = Field(min_length=1, max_length=6)
+
+
+class WorkspaceProjectServiceStatus(BaseModel):
+    name: str
+    cwd: str
+    command: str
+    port: int
+    pid: int | None = None
+    status: Literal["running", "exited"]
+    exit_code: int | None = None
+    is_primary_preview: bool = False
+    logs: str = ""
+
+
+class WorkspaceRunProjectResponse(BaseModel):
+    running: bool
+    preview_subdomain: str
+    preview_port: int | None
+    preview_url: str | None
+    install_logs: str = ""
+    services: list[WorkspaceProjectServiceStatus] = Field(default_factory=list)

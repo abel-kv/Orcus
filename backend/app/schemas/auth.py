@@ -18,7 +18,12 @@ class UserLoginRequest(BaseModel):
 
 
 class UserProfileUpdateRequest(BaseModel):
-    name: str = Field(min_length=2, max_length=120)
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    username: str | None = Field(default=None, max_length=64)
+    bio: str | None = Field(default=None, max_length=500)
+    location: str | None = Field(default=None, max_length=120)
+    website: str | None = Field(default=None, max_length=255)
+    avatar_color: str | None = Field(default=None, max_length=32)
 
 
 class PasswordResetRequest(BaseModel):
@@ -33,6 +38,11 @@ class PasswordResetConfirmRequest(BaseModel):
 class UserResponse(BaseModel):
     id: str
     name: str
+    username: str | None = None
+    bio: str = ""
+    location: str = ""
+    website: str = ""
+    avatar_color: str = "#e16b7a"
     email: EmailStr
     email_verified_at: datetime | None
     created_at: datetime

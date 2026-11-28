@@ -8,8 +8,10 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
-from dataclasses import dataclass
+from collections import deque
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -88,6 +90,54 @@ class RunningAppHandle:
     command: str
 
 
+@dataclass
+class RunningProjectService:
+    name: str
+    cwd: str
+    command: str
+    port: int
+    is_primary_preview: bool
+    process: subprocess.Popen[str]
+    log_lines: deque[str] = field(default_factory=lambda: deque(maxlen=250))
+
+    def start_log_reader(self) -> None:
+        if self.process.stdout is None:
+            return
+
+        def _reader() -> None:
+            assert self.process.stdout is not None
+            try:
+                for line in self.process.stdout:
+                    self.log_lines.append(line.rstrip("\r\n"))
+            except Exception:
+                pass
+
+        t = threading.Thread(target=_reader, daemon=True)
+        t.start()
+
+    def detected_port(self) -> int:
+        for line in self.log_lines:
+            m = re.search(r"https?://(?:127\.0\.0\.1|localhost|0\.0\.0\.0):(\d+)", line)
+            if m:
+                return int(m.group(1))
+        return self.port
+
+    def to_status_dict(self) -> dict[str, Any]:
+        poll_code = self.process.poll()
+        actual_port = self.detected_port()
+        return {
+            "name": self.name,
+            "cwd": self.cwd,
+            "command": self.command,
+            "port": actual_port,
+            "pid": self.process.pid,
+            "status": "running" if poll_code is None else "exited",
+            "exit_code": poll_code,
+            "is_primary_preview": self.is_primary_preview,
+            "logs": "\n".join(self.log_lines),
+        }
+
+
 class SandboxRuntime:
     """Builds hardened isolation specs (gVisor/Firecracker/Docker) or local dev sandboxes."""
 
@@ -145,6 +195,7 @@ class WorkspaceManager:
     def __init__(self) -> None:
         self.runtime = SandboxRuntime()
         self._running_apps: dict[str, RunningAppHandle] = {}
+        self._running_project_services: dict[str, list[RunningProjectService]] = {}
 
     def workspace_dir(self, workspace_id: str) -> Path:
         settings.ensure_directories()
@@ -261,7 +312,7 @@ class WorkspaceManager:
         if workspace.runtime == "python" and re.match(r"^\s*print\s*\(", command):
             shell_cmd: list[str] = [sys.executable, "-c", command]
         elif os.name == "nt":
-            shell_cmd = ["powershell", "-NoProfile", "-Command", command]
+            shell_cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command]
         else:
             shell_cmd = ["sh", "-lc", command]
         proc = subprocess.run(
@@ -331,7 +382,7 @@ class WorkspaceManager:
             if is_destructive_or_external_command(custom_command):
                 raise WorkspaceError("Disallowed command in preview runner")
             if os.name == "nt":
-                return ["powershell", "-NoProfile", "-Command", custom_command]
+                return ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", custom_command]
             return ["sh", "-lc", custom_command]
 
         ws_dir = Path(workspace.local_path)
@@ -373,14 +424,156 @@ class WorkspaceManager:
         self._running_apps[workspace.id] = RunningAppHandle(process=proc, port=port, command=cmd_str)
         return port, cmd_str
 
+    def _terminate_process_tree(self, proc: subprocess.Popen[str]) -> None:
+        if proc.poll() is not None:
+            return
+        if os.name == "nt":
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        else:
+            proc.terminate()
+            try:
+                proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+
     def stop_preview_app(self, workspace_id: str) -> None:
         handle = self._running_apps.pop(workspace_id, None)
-        if handle is not None and handle.process.poll() is None:
-            handle.process.terminate()
-            try:
-                handle.process.wait(timeout=3)
-            except subprocess.TimeoutExpired:
-                handle.process.kill()
+        if handle is not None:
+            self._terminate_process_tree(handle.process)
+        self.stop_project_services(workspace_id)
+
+    def stop_project_services(self, workspace_id: str) -> None:
+        services = self._running_project_services.pop(workspace_id, [])
+        for svc in services:
+            self._terminate_process_tree(svc.process)
+
+    def start_project(
+        self,
+        workspace: Workspace,
+        *,
+        services: list[dict[str, Any]],
+        install_commands: list[str] | None = None,
+        install: bool = True,
+    ) -> tuple[int | None, str, list[dict[str, Any]]]:
+        """Install dependencies (optional) and start all project services on isolated ports."""
+        self.stop_preview_app(workspace.id)
+        ws_dir = Path(workspace.local_path)
+        if not ws_dir.exists():
+            raise WorkspaceError("Workspace directory does not exist")
+
+        install_log_parts: list[str] = []
+        if install and install_commands:
+            for cmd in install_commands:
+                clean_cmd = cmd.strip()
+                if not clean_cmd:
+                    continue
+                if is_destructive_or_external_command(clean_cmd):
+                    raise WorkspaceError(f"Disallowed install command: {clean_cmd}")
+                shell_cmd = (
+                    ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", clean_cmd]
+                    if os.name == "nt"
+                    else ["sh", "-lc", clean_cmd]
+                )
+                proc = subprocess.run(
+                    shell_cmd,
+                    cwd=str(ws_dir),
+                    env=_sanitized_sandbox_env(),
+                    capture_output=True,
+                    text=True,
+                    timeout=180,
+                    check=False,
+                )
+                install_log_parts.append(f"$ {clean_cmd}")
+                if proc.stdout:
+                    install_log_parts.append(proc.stdout.strip())
+                if proc.stderr:
+                    install_log_parts.append(proc.stderr.strip())
+                if proc.returncode != 0:
+                    raise WorkspaceError(
+                        f"Dependency install failed ({clean_cmd}):\n" + "\n".join(install_log_parts)[-2000:]
+                    )
+
+        started: list[RunningProjectService] = []
+        primary_port: int | None = None
+
+        for idx, svc in enumerate(services):
+            raw_cmd = str(svc["command"]).strip()
+            if is_destructive_or_external_command(raw_cmd):
+                self.stop_project_services(workspace.id)
+                raise WorkspaceError(f"Disallowed service command: {raw_cmd}")
+
+            raw_cwd = str(svc.get("cwd") or ".").strip() or "."
+            svc_cwd = ws_dir if raw_cwd in {".", "./"} else resolve_safe_path(ws_dir, raw_cwd)
+            if not svc_cwd.exists() or not svc_cwd.is_dir():
+                self.stop_project_services(workspace.id)
+                raise WorkspaceError(f"Service working directory not found: {raw_cwd}")
+
+            port = _find_free_port()
+            resolved_cmd = raw_cmd.replace("{PORT}", str(port))
+            env = _sanitized_sandbox_env(port=port)
+            # Helpful env vars for Vite/Python/Node apps
+            env["VITE_PORT"] = str(port)
+
+            shell_cmd = (
+                ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", resolved_cmd]
+                if os.name == "nt"
+                else ["sh", "-lc", resolved_cmd]
+            )
+            proc = subprocess.Popen(
+                shell_cmd,
+                cwd=str(svc_cwd),
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
+            )
+            handle = RunningProjectService(
+                name=str(svc.get("name") or f"service-{idx + 1}"),
+                cwd=raw_cwd,
+                command=resolved_cmd,
+                port=port,
+                is_primary_preview=bool(svc.get("is_primary_preview", False)),
+                process=proc,
+            )
+            handle.start_log_reader()
+            started.append(handle)
+            if handle.is_primary_preview or primary_port is None:
+                primary_port = port
+
+        self._running_project_services[workspace.id] = started
+
+        # Keep primary handle in _running_apps if running so preview proxy works seamlessly
+        primary_handle = next((s for s in started if s.is_primary_preview), started[-1] if started else None)
+        if primary_handle is not None:
+            # Wait up to 5s for the primary service port to start accepting connections
+            deadline = time.monotonic() + 5.0
+            while time.monotonic() < deadline and primary_handle.process.poll() is None:
+                candidate_port = primary_handle.detected_port()
+                try:
+                    with socket.create_connection(("127.0.0.1", candidate_port), timeout=0.25):
+                        primary_handle.port = candidate_port
+                        break
+                except OSError:
+                    time.sleep(0.25)
+
+            primary_port = primary_handle.detected_port()
+            self._running_apps[workspace.id] = RunningAppHandle(
+                process=primary_handle.process,
+                port=primary_port,
+                command=primary_handle.command,
+            )
+
+        return primary_port, "\n".join(install_log_parts), [s.to_status_dict() for s in started]
+
+    def get_project_status(self, workspace_id: str) -> list[dict[str, Any]]:
+        services = self._running_project_services.get(workspace_id, [])
+        return [s.to_status_dict() for s in services]
 
     def get_preview_handle(self, workspace_id: str) -> RunningAppHandle | None:
         handle = self._running_apps.get(workspace_id)

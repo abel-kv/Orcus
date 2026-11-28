@@ -122,7 +122,18 @@ def update_me(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> UserResponse:
-    current_user.name = payload.name.strip()
+    if payload.name is not None:
+        current_user.name = payload.name.strip()
+    if payload.username is not None:
+        current_user.username = payload.username.strip() or None
+    if payload.bio is not None:
+        current_user.bio = payload.bio.strip()
+    if payload.location is not None:
+        current_user.location = payload.location.strip()
+    if payload.website is not None:
+        current_user.website = payload.website.strip()
+    if payload.avatar_color is not None:
+        current_user.avatar_color = payload.avatar_color.strip() or "#e16b7a"
     record_audit_event(
         db,
         user_id=current_user.id,

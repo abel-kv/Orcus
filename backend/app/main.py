@@ -8,7 +8,7 @@ from collections.abc import AsyncIterator
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import ai, auth, repos, usage, workspaces
+from app.api.routes import ai, auth, repos, social, usage, workspaces
 from app.core.config import settings
 from app.db import models  # noqa: F401
 from app.db.base import Base, SessionLocal, engine
@@ -36,6 +36,17 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
                 conn.exec_driver_sql(
                     "ALTER TABLE workspaces ADD COLUMN preview_public BOOLEAN NOT NULL DEFAULT 0"
                 )
+            u_cols = [row[1] for row in conn.exec_driver_sql("PRAGMA table_info(users)").fetchall()]
+            if u_cols:
+                for col_name, col_def in [
+                    ("username", "VARCHAR(64)"),
+                    ("bio", "TEXT NOT NULL DEFAULT ''"),
+                    ("location", "VARCHAR(120) NOT NULL DEFAULT ''"),
+                    ("website", "VARCHAR(255) NOT NULL DEFAULT ''"),
+                    ("avatar_color", "VARCHAR(32) NOT NULL DEFAULT '#e16b7a'"),
+                ]:
+                    if col_name not in u_cols:
+                        conn.exec_driver_sql(f"ALTER TABLE users ADD COLUMN {col_name} {col_def}")
     reaper_task = asyncio.create_task(_idle_reaper_loop())
     try:
         yield
@@ -68,6 +79,7 @@ def health() -> dict[str, str]:
 
 app.include_router(auth.router, prefix="/api")
 app.include_router(repos.router, prefix="/api")
+app.include_router(social.router, prefix="/api")
 app.include_router(workspaces.router, prefix="/api")
 app.include_router(ai.router, prefix="/api")
 app.include_router(usage.router, prefix="/api")

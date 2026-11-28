@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import mimetypes
+import re
 import secrets
 from datetime import datetime, timezone
 from pathlib import Path
@@ -52,14 +54,22 @@ from app.schemas.workspaces import (
     WorkspaceFileRenameRequest,
     WorkspaceFileWriteRequest,
     WorkspacePreviewVisibilityRequest,
+    WorkspaceProjectServiceStatus,
     WorkspaceResourceUpdateRequest,
     WorkspaceResponse,
+    WorkspaceRunProjectRequest,
+    WorkspaceRunProjectResponse,
     WorkspaceRunRequest,
     WorkspaceRunResponse,
     WorkspaceSearchMatch,
 )
 from app.services.git_service import GitServiceError, git_service
-from app.services.workspace_service import ConfirmationRequiredError, WorkspaceError, workspace_manager
+from app.services.workspace_service import (
+    ConfirmationRequiredError,
+    WorkspaceError,
+    resolve_safe_path,
+    workspace_manager,
+)
 
 router = APIRouter(tags=["workspaces"])
 
@@ -316,6 +326,46 @@ def read_workspace_file(
     return WorkspaceFileReadResponse(path=path, content=content)
 
 
+@router.get("/workspaces/{workspace_id}/files/raw")
+def read_workspace_raw_file(
+    workspace_id: str,
+    path: str = Query(..., min_length=1),
+    token: str | None = Query(default=None),
+    current_user: User | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Serve raw binary/text workspace file for PDF, image, and media previews in the IDE."""
+    effective_user = current_user
+    if effective_user is None and token:
+        decoded = decode_access_token(token)
+        if decoded and "sub" in decoded:
+            effective_user = db.get(User, decoded["sub"])
+    if effective_user is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
+
+    ws = db.get(Workspace, workspace_id)
+    if ws is None or ws.user_id != effective_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+
+    try:
+        target = resolve_safe_path(Path(ws.local_path), path)
+    except WorkspaceError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    if not target.is_file():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found")
+
+    mime, _ = mimetypes.guess_type(path)
+    if path.lower().endswith(".pdf"):
+        mime = "application/pdf"
+    elif path.lower().endswith(".svg"):
+        mime = "image/svg+xml"
+    return Response(
+        content=target.read_bytes(),
+        media_type=mime or "application/octet-stream",
+        headers={"Content-Disposition": f'inline; filename="{target.name}"'},
+    )
+
+
 @router.put("/workspaces/{workspace_id}/files/write", response_model=MessageResponse)
 def write_workspace_file(
     payload: WorkspaceFileWriteRequest,
@@ -408,6 +458,75 @@ def stop_workspace_app(
     )
 
 
+@router.post("/workspaces/{workspace_id}/run-project", response_model=WorkspaceRunProjectResponse)
+def run_workspace_project(
+    payload: WorkspaceRunProjectRequest,
+    ws: Workspace = Depends(get_owned_workspace),
+    db: Session = Depends(get_db),
+) -> WorkspaceRunProjectResponse:
+    if ws.status != "running":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Workspace must be running")
+    try:
+        primary_port, install_logs, services_status = workspace_manager.start_project(
+            ws,
+            services=[s.model_dump() for s in payload.services],
+            install_commands=payload.install_commands,
+            install=payload.install,
+        )
+    except WorkspaceError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    any_running = any(s["status"] == "running" for s in services_status)
+    ws.preview_port = primary_port if any_running else None
+    _touch_workspace(ws)
+    db.commit()
+    return WorkspaceRunProjectResponse(
+        running=any_running,
+        preview_subdomain=ws.preview_subdomain,
+        preview_port=ws.preview_port,
+        preview_url=f"/api/preview/{ws.preview_subdomain}/" if any_running else None,
+        install_logs=install_logs,
+        services=[WorkspaceProjectServiceStatus(**s) for s in services_status],
+    )
+
+
+@router.get("/workspaces/{workspace_id}/run-project/status", response_model=WorkspaceRunProjectResponse)
+def get_workspace_project_status(
+    ws: Workspace = Depends(get_owned_workspace),
+) -> WorkspaceRunProjectResponse:
+    services_status = workspace_manager.get_project_status(ws.id)
+    any_running = any(s["status"] == "running" for s in services_status)
+    primary = next((s for s in services_status if s.get("is_primary_preview")), services_status[-1] if services_status else None)
+    live_port = primary["port"] if (any_running and primary) else (ws.preview_port if any_running else None)
+    return WorkspaceRunProjectResponse(
+        running=any_running,
+        preview_subdomain=ws.preview_subdomain,
+        preview_port=live_port,
+        preview_url=f"/api/preview/{ws.preview_subdomain}/" if any_running else None,
+        install_logs="",
+        services=[WorkspaceProjectServiceStatus(**s) for s in services_status],
+    )
+
+
+@router.post("/workspaces/{workspace_id}/run-project/stop", response_model=WorkspaceRunProjectResponse)
+def stop_workspace_project(
+    ws: Workspace = Depends(get_owned_workspace),
+    db: Session = Depends(get_db),
+) -> WorkspaceRunProjectResponse:
+    workspace_manager.stop_preview_app(ws.id)
+    ws.preview_port = None
+    _touch_workspace(ws)
+    db.commit()
+    return WorkspaceRunProjectResponse(
+        running=False,
+        preview_subdomain=ws.preview_subdomain,
+        preview_port=None,
+        preview_url=None,
+        install_logs="",
+        services=[],
+    )
+
+
 @router.api_route("/preview/{preview_subdomain}/{subpath:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH"])
 async def proxy_workspace_preview(
     preview_subdomain: str,
@@ -422,12 +541,14 @@ async def proxy_workspace_preview(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Preview target not found")
 
     repo = db.get(Repository, ws.repository_id)
+    token_param = request.query_params.get("token")
+    preview_cookie = request.cookies.get("atheon_preview_token")
     if not ws.preview_public and repo and repo.visibility == "private":
-        # Allow owner via header or ?token= for iframe/new-tab previews
-        token_param = request.query_params.get("token")
+        # Allow owner via header, ?token=, or scoped preview cookie for iframe sub-resources
         authorized_user = current_user
-        if authorized_user is None and token_param:
-            decoded = decode_access_token(token_param)
+        candidate_token = token_param or preview_cookie
+        if authorized_user is None and candidate_token:
+            decoded = decode_access_token(candidate_token)
             if decoded and "sub" in decoded:
                 authorized_user = db.get(User, decoded["sub"])
         if authorized_user is None or authorized_user.id != ws.user_id:
@@ -438,11 +559,17 @@ async def proxy_workspace_preview(
     if not port:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Workspace app is not running")
 
+    # Forward query parameters except ATHEON's auth token
+    fwd_query_items = [(k, v) for k, v in request.query_params.multi_items() if k != "token"]
+    query_str = "&".join(f"{k}={v}" for k, v in fwd_query_items)
     target_url = f"http://127.0.0.1:{port}/{subpath}"
+    if query_str:
+        target_url = f"{target_url}?{query_str}"
+
     fwd_headers = {
         k: v
         for k, v in request.headers.items()
-        if k.lower() not in {"host", "cookie", "authorization"}
+        if k.lower() not in {"host", "cookie", "authorization", "accept-encoding"}
     }
     body = await request.body()
     async with httpx.AsyncClient(timeout=15.0) as client:
@@ -459,13 +586,75 @@ async def proxy_workspace_preview(
                 detail=f"Preview upstream unreachable: {exc}",
             ) from exc
 
+    prefix = f"/api/preview/{preview_subdomain}"
+    base_dir = f"{prefix}/{subpath.rsplit('/', 1)[0]}/" if "/" in subpath else f"{prefix}/"
+    content_type = upstream.headers.get("content-type", "").lower()
+    content_bytes = upstream.content
+
+    if "text/html" in content_type:
+        html = content_bytes.decode("utf-8", errors="replace")
+        # Rewrite root-relative attributes (src="/...", href="/...", action="/...", srcset="/...")
+        html = re.sub(
+            r'((?:src|href|action|poster)=["\'])/(?!api/preview/|/)',
+            rf"\1{prefix}/",
+            html,
+            flags=re.IGNORECASE,
+        )
+        # Rewrite CSS url(/...) inside inline <style> or style=""
+        html = re.sub(r'url\((["\']?)/(?!api/preview/|/)', rf"url(\1{prefix}/", html)
+        # Rewrite inline ESM imports like from "/@vite/client" or import("/src/...")
+        html = re.sub(
+            r'(\bfrom\s+["\']|\bimport\s*\(\s*["\']|\bimport\s+["\'])/(?!api/preview/|/)',
+            rf"\1{prefix}/",
+            html,
+        )
+        if "<base " not in html.lower():
+            if "<head>" in html.lower():
+                html = re.sub(r"(<head[^>]*>)", rf'\1<base href="{base_dir}">', html, count=1, flags=re.IGNORECASE)
+            else:
+                html = f'<base href="{base_dir}">{html}'
+        content_bytes = html.encode("utf-8")
+    elif any(t in content_type for t in ("javascript", "ecmascript", "typescript", "css")):
+        text = content_bytes.decode("utf-8", errors="replace")
+        # Rewrite root-relative ESM imports & Vite paths so they don't hit ATHEON's own dev server
+        text = re.sub(
+            r'(\bfrom\s*["\']|\bimport\s*\(\s*["\']|\bimport\s+["\'])/(?!api/preview/|/)',
+            rf"\1{prefix}/",
+            text,
+        )
+        text = re.sub(
+            r'(location\.(?:replace|assign)\s*\(\s*["\']|location\.href\s*=\s*["\'])/(?!api/preview/|/)',
+            rf"\1{prefix}/",
+            text,
+        )
+        text = re.sub(
+            r'(["\'])(/@(?:vite|react-refresh|fs|id)/|/src/|/node_modules/|/assets/|/static/)',
+            rf"\1{prefix}\2",
+            text,
+        )
+        text = re.sub(r'url\((["\']?)/(?!api/preview/|/)', rf"url(\1{prefix}/", text)
+        content_bytes = text.encode("utf-8")
+
     resp_headers = {
         k: v
         for k, v in upstream.headers.items()
         if k.lower() not in {"set-cookie", "transfer-encoding", "content-encoding", "content-length"}
     }
+    if "location" in {k.lower() for k in resp_headers}:
+        for k in list(resp_headers.keys()):
+            if k.lower() == "location" and resp_headers[k].startswith("/") and not resp_headers[k].startswith(prefix):
+                resp_headers[k] = f"{prefix}{resp_headers[k]}"
     resp_headers["X-Atheon-Preview-Sandbox"] = preview_subdomain
-    return Response(content=upstream.content, status_code=upstream.status_code, headers=resp_headers)
+    response = Response(content=content_bytes, status_code=upstream.status_code, headers=resp_headers)
+    if token_param:
+        response.set_cookie(
+            key="atheon_preview_token",
+            value=token_param,
+            path=f"{prefix}/",
+            httponly=True,
+            samesite="lax",
+        )
+    return response
 
 
 @router.post("/workspaces/{workspace_id}/terminal/exec", response_model=TerminalExecResponse)

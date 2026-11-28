@@ -6,20 +6,28 @@ import type {
   AIDiffProposal,
   AIOnboardingResponse,
   AIPRDescriptionResponse,
+  AIProjectRunDiagnoseResponse,
+  AIProjectRunPlan,
   AIProviderConfig,
   AuditEvent,
+  Collaborator,
+  FriendsOverview,
   GitConflictFile,
   GitCredential,
   GitStatus,
+  PublicUser,
   PullRequest,
   RepoBranch,
   RepoCommit,
+  RepoDetails,
   Repository,
   RepoTreeEntry,
   UsageSummary,
   User,
+  UserProfileDetail,
   Workspace,
   WorkspaceFileEntry,
+  WorkspaceRunProjectResponse,
   WorkspaceSearchMatch,
 } from "../types";
 
@@ -78,6 +86,14 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   me: () => request<User>("/auth/me"),
+  updateProfile: (payload: {
+    name?: string;
+    username?: string;
+    bio?: string;
+    location?: string;
+    website?: string;
+    avatar_color?: string;
+  }) => request<User>("/auth/me", { method: "PATCH", body: JSON.stringify(payload) }),
   requestPasswordReset: (email: string) =>
     request<{ message: string }>("/auth/password-reset/request", {
       method: "POST",
@@ -114,6 +130,13 @@ export const api = {
     ),
   listRepoBranches: (repoId: string) => request<RepoBranch[]>(`/repos/${repoId}/branches`),
   listRepoCommits: (repoId: string) => request<RepoCommit[]>(`/repos/${repoId}/commits`),
+  getRepoDetails: (repoId: string, ref = "HEAD") =>
+    request<RepoDetails>(`/repos/${repoId}/details?ref=${encodeURIComponent(ref)}`),
+  updateRepo: (
+    repoId: string,
+    payload: { name?: string; description?: string; visibility?: "public" | "private"; default_branch?: string }
+  ) => request<Repository>(`/repos/${repoId}`, { method: "PATCH", body: JSON.stringify(payload) }),
+  deleteRepo: (repoId: string) => request<void>(`/repos/${repoId}`, { method: "DELETE" }),
   listPullRequests: (repoId: string) => request<PullRequest[]>(`/repos/${repoId}/pulls`),
   createPullRequest: (
     repoId: string,
@@ -180,6 +203,22 @@ export const api = {
     ),
   stopWorkspaceApp: (wsId: string) =>
     request<{ running: boolean }>(`/workspaces/${wsId}/run/stop`, { method: "POST" }),
+  runWorkspaceProject: (
+    wsId: string,
+    payload: {
+      install: boolean;
+      install_commands: string[];
+      services: { name: string; cwd: string; command: string; is_primary_preview: boolean }[];
+    }
+  ) =>
+    request<WorkspaceRunProjectResponse>(`/workspaces/${wsId}/run-project`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  getWorkspaceProjectStatus: (wsId: string) =>
+    request<WorkspaceRunProjectResponse>(`/workspaces/${wsId}/run-project/status`),
+  stopWorkspaceProject: (wsId: string) =>
+    request<WorkspaceRunProjectResponse>(`/workspaces/${wsId}/run-project/stop`, { method: "POST" }),
   execTerminal: (wsId: string, command: string, confirmed = false) =>
     request<{ exit_code: number; stdout: string; stderr: string }>(
       `/workspaces/${wsId}/terminal/exec`,
@@ -300,6 +339,53 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ provider_config_id: provider_config_id || null }),
     }),
+  aiProjectRunPlan: (wsId: string, provider_config_id?: string | null) =>
+    request<AIProjectRunPlan>(`/ai/workspaces/${wsId}/run-plan`, {
+      method: "POST",
+      body: JSON.stringify({ provider_config_id: provider_config_id || null }),
+    }),
+  aiDiagnoseProjectRun: (
+    wsId: string,
+    payload: {
+      service_name: string;
+      command: string;
+      logs: string;
+      provider_config_id?: string | null;
+    }
+  ) =>
+    request<AIProjectRunDiagnoseResponse>(`/ai/workspaces/${wsId}/diagnose-run`, {
+      method: "POST",
+      body: JSON.stringify({
+        service_name: payload.service_name,
+        command: payload.command,
+        logs: payload.logs,
+        provider_config_id: payload.provider_config_id || null,
+      }),
+    }),
   usageSummary: () => request<UsageSummary>("/usage/summary"),
   auditEvents: () => request<AuditEvent[]>("/usage/audit"),
+
+  // Social, Friends & Collaborators
+  searchUsers: (q = "") => request<PublicUser[]>(`/users/search?q=${encodeURIComponent(q)}`),
+  getUserProfile: (userId: string) => request<UserProfileDetail>(`/users/${userId}/profile`),
+  followUser: (userId: string) =>
+    request<{ message: string }>(`/users/${userId}/follow`, { method: "POST" }),
+  unfollowUser: (userId: string) =>
+    request<{ message: string }>(`/users/${userId}/follow`, { method: "DELETE" }),
+  listFriends: () => request<FriendsOverview>("/friends"),
+  sendFriendRequest: (user_id: string) =>
+    request<unknown>("/friends/request", { method: "POST", body: JSON.stringify({ user_id }) }),
+  acceptFriendRequest: (friendshipId: string) =>
+    request<{ message: string }>(`/friends/${friendshipId}/accept`, { method: "POST" }),
+  rejectFriendRequest: (friendshipId: string) =>
+    request<{ message: string }>(`/friends/${friendshipId}/reject`, { method: "POST" }),
+  listRepoCollaborators: (repoId: string) =>
+    request<Collaborator[]>(`/repos/${repoId}/collaborators`),
+  addRepoCollaborator: (repoId: string, user_id: string) =>
+    request<Collaborator>(`/repos/${repoId}/collaborators`, {
+      method: "POST",
+      body: JSON.stringify({ user_id, role: "contributor" }),
+    }),
+  removeRepoCollaborator: (repoId: string, userId: string) =>
+    request<void>(`/repos/${repoId}/collaborators/${userId}`, { method: "DELETE" }),
 };
