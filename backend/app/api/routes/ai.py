@@ -38,6 +38,9 @@ from app.schemas.ai import (
     AIOnboardingResponse,
     AIPRDescriptionRequest,
     AIPRDescriptionResponse,
+    AIProjectRunDiagnoseRequest,
+    AIProjectRunDiagnoseResponse,
+    AIProjectRunPlanResponse,
     AIProviderConfigCreateRequest,
     AIProviderConfigResponse,
 )
@@ -50,9 +53,11 @@ from app.services.ai_gateway import (
 )
 from app.services.ai_intel import (
     analyze_project_onboarding,
+    diagnose_project_run_failure,
     explain_and_suggest_conflict,
     generate_commit_message,
     generate_pr_description,
+    generate_project_run_plan,
     summarize_commits,
 )
 from app.services.git_service import GitServiceError
@@ -510,3 +515,47 @@ def ai_onboard_project(
         provider_config_id=payload.provider_config_id if payload else None,
     )
     return AIOnboardingResponse(**analyze_project_onboarding(ws, resolution))
+
+
+@router.post("/workspaces/{workspace_id}/run-plan", response_model=AIProjectRunPlanResponse)
+def ai_project_run_plan(
+    workspace_id: str,
+    payload: AICommitMessageRequest | None = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> AIProjectRunPlanResponse:
+    ws = db.get(Workspace, workspace_id)
+    if ws is None or ws.user_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+    resolution = resolve_provider(
+        db,
+        user_id=current_user.id,
+        provider_config_id=payload.provider_config_id if payload else None,
+    )
+    return AIProjectRunPlanResponse(**generate_project_run_plan(ws, resolution))
+
+
+@router.post("/workspaces/{workspace_id}/diagnose-run", response_model=AIProjectRunDiagnoseResponse)
+def ai_diagnose_project_run(
+    workspace_id: str,
+    payload: AIProjectRunDiagnoseRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> AIProjectRunDiagnoseResponse:
+    ws = db.get(Workspace, workspace_id)
+    if ws is None or ws.user_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+    resolution = resolve_provider(
+        db,
+        user_id=current_user.id,
+        provider_config_id=payload.provider_config_id,
+    )
+    return AIProjectRunDiagnoseResponse(
+        **diagnose_project_run_failure(
+            ws,
+            service_name=payload.service_name,
+            command=payload.command,
+            logs=payload.logs,
+            resolution=resolution,
+        )
+    )

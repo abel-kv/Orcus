@@ -1,14 +1,21 @@
 import React, { useState } from "react";
-import { Code2, KeyRound, ShieldCheck } from "lucide-react";
+import { KeyRound, ShieldCheck } from "lucide-react";
 import { api, setStoredToken } from "../api/client";
 import type { User } from "../types";
+import { AtheonLogo } from "./AtheonLogo";
 
 interface AuthViewProps {
   onAuthenticated: (user: User) => void;
+  initialMode?: "login" | "register";
+  onBack?: () => void;
 }
 
-export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticated }) => {
-  const [mode, setMode] = useState<"login" | "register" | "reset">("login");
+export const AuthView: React.FC<AuthViewProps> = ({
+  onAuthenticated,
+  initialMode = "login",
+  onBack,
+}) => {
+  const [mode, setMode] = useState<"login" | "register" | "reset">(initialMode);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -57,15 +64,40 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticated }) => {
       }}
     >
       <div className="card" style={{ width: "100%", maxWidth: 430, padding: 28 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
-          <Code2 size={26} color="#60a5fa" />
-          <div>
-            <div style={{ fontSize: 20, fontWeight: 700, letterSpacing: 0.5 }}>ATHEON</div>
-            <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-              Build beyond boundaries
-            </div>
-          </div>
-        </div>
+        {onBack && (
+          <button
+            type="button"
+            onClick={onBack}
+            style={{
+              background: "none",
+              border: "none",
+              color: "#94a3b8",
+              fontSize: 12,
+              padding: 0,
+              marginBottom: 12,
+            }}
+          >
+            ← Back to Home
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onBack}
+          title="Return to ATHEON Home"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+            marginBottom: 8,
+            background: "none",
+            border: "none",
+            padding: 0,
+            textAlign: "left",
+            cursor: onBack ? "pointer" : "default",
+          }}
+        >
+          <AtheonLogo size={38} showWordmark subtitle="Build beyond boundaries" />
+        </button>
 
         <div style={{ display: "flex", gap: 8, margin: "18px 0" }}>
           <button

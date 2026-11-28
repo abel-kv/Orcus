@@ -153,3 +153,33 @@ class AIOnboardingResponse(BaseModel):
     run_instructions: str
     configuration_issues: list[str]
     summary: str
+
+
+class AIProjectServiceSpec(BaseModel):
+    name: str = Field(min_length=1, max_length=64)
+    cwd: str = Field(default=".", max_length=256)
+    command: str = Field(min_length=1, max_length=500)
+    is_primary_preview: bool = False
+    health_path: str = Field(default="/", max_length=128)
+
+
+class AIProjectRunPlanResponse(BaseModel):
+    project_type: str
+    summary: str
+    install_commands: list[str] = Field(default_factory=list)
+    services: list[AIProjectServiceSpec] = Field(default_factory=list)
+    env_notes: list[str] = Field(default_factory=list)
+
+
+class AIProjectRunDiagnoseRequest(BaseModel):
+    service_name: str = Field(min_length=1, max_length=64)
+    command: str = Field(min_length=1, max_length=500)
+    logs: str = Field(default="", max_length=16000)
+    provider_config_id: str | None = None
+
+
+class AIProjectRunDiagnoseResponse(BaseModel):
+    diagnosis: str
+    suggested_command: str | None = None
+    suggested_install_commands: list[str] = Field(default_factory=list)
+

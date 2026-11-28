@@ -54,6 +54,34 @@ class RepositoryResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class RepositoryUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120, pattern=r"^[a-zA-Z0-9._-]+$")
+    description: str | None = Field(default=None, max_length=1000)
+    visibility: Literal["public", "private"] | None = None
+    default_branch: str | None = Field(default=None, min_length=1, max_length=120)
+
+
+class RepoLanguageStat(BaseModel):
+    name: str
+    percent: float
+    color: str
+
+
+class RepoContributorStat(BaseModel):
+    name: str
+    username: str | None = None
+    avatar_color: str = "#e16b7a"
+    role: str = "contributor"
+
+
+class RepoDetailsResponse(BaseModel):
+    readme_content: str | None = None
+    languages: list[RepoLanguageStat] = []
+    contributors: list[RepoContributorStat] = []
+    commit_count: int = 0
+    branch_count: int = 0
+
+
 class RepoTreeEntry(BaseModel):
     name: str
     path: str

@@ -249,7 +249,13 @@ def _call_openai_compatible(
     }
     resp = httpx.post(f"{base_url.rstrip('/')}/chat/completions", headers=headers, json=payload, timeout=45.0)
     if resp.status_code >= 400:
-        raise AIGatewayError(f"AI provider error ({resp.status_code})")
+        detail = ""
+        try:
+            err_json = resp.json()
+            detail = (err_json.get("error") or {}).get("message") or str(err_json)
+        except Exception:
+            detail = resp.text[:300]
+        raise AIGatewayError(f"AI provider error ({resp.status_code}) for model '{model}': {detail}")
     data = resp.json()
     raw_text = data["choices"][0]["message"]["content"]
     usage = data.get("usage") or {}
@@ -271,7 +277,13 @@ def _call_gemini(*, api_key: str, model: str, formatted_prompt: str) -> Generate
     }
     resp = httpx.post(url, params={"key": api_key}, json=payload, timeout=45.0)
     if resp.status_code >= 400:
-        raise AIGatewayError(f"Gemini API error ({resp.status_code})")
+        detail = ""
+        try:
+            err_json = resp.json()
+            detail = (err_json.get("error") or {}).get("message") or str(err_json)
+        except Exception:
+            detail = resp.text[:300]
+        raise AIGatewayError(f"Gemini API error ({resp.status_code}) for model '{model}': {detail}")
     data = resp.json()
     candidates = data.get("candidates") or []
     if not candidates:

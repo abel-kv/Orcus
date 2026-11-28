@@ -1,6 +1,11 @@
 export interface User {
   id: string;
   name: string;
+  username?: string | null;
+  bio?: string;
+  location?: string;
+  website?: string;
+  avatar_color?: string;
   email: string;
   created_at: string;
 }
@@ -46,6 +51,27 @@ export interface RepoCommit {
   author_email: string;
   message: string;
   timestamp: string;
+}
+
+export interface RepoLanguageStat {
+  name: string;
+  percent: number;
+  color: string;
+}
+
+export interface RepoContributorStat {
+  name: string;
+  username?: string | null;
+  avatar_color: string;
+  role: string;
+}
+
+export interface RepoDetails {
+  readme_content: string | null;
+  languages: RepoLanguageStat[];
+  contributors: RepoContributorStat[];
+  commit_count: number;
+  branch_count: number;
 }
 
 export interface WorkspaceResource {
@@ -126,6 +152,99 @@ export interface AIOnboardingResponse {
   run_instructions: string;
   configuration_issues: string[];
   summary: string;
+}
+
+export interface AIProjectServiceSpec {
+  name: string;
+  cwd: string;
+  command: string;
+  is_primary_preview: boolean;
+  health_path?: string;
+}
+
+export interface AIProjectRunPlan {
+  project_type: string;
+  summary: string;
+  install_commands: string[];
+  services: AIProjectServiceSpec[];
+  env_notes: string[];
+}
+
+export interface AIProjectRunDiagnoseResponse {
+  diagnosis: string;
+  suggested_command: string | null;
+  suggested_install_commands: string[];
+}
+
+export interface WorkspaceProjectServiceStatus {
+  name: string;
+  cwd: string;
+  command: string;
+  port: number;
+  pid?: number | null;
+  status: "running" | "exited";
+  exit_code?: number | null;
+  is_primary_preview: boolean;
+  logs: string;
+}
+
+export interface WorkspaceRunProjectResponse {
+  running: boolean;
+  preview_subdomain: string;
+  preview_port: number | null;
+  preview_url: string | null;
+  install_logs: string;
+  services: WorkspaceProjectServiceStatus[];
+}
+
+export interface PublicUser {
+  id: string;
+  name: string;
+  username?: string | null;
+  bio: string;
+  location?: string;
+  website?: string;
+  avatar_color: string;
+  email: string;
+  created_at?: string | null;
+  friendship_status: "none" | "pending_sent" | "pending_received" | "accepted";
+  friendship_id?: string | null;
+  is_following?: boolean;
+}
+
+export interface UserProfileDetail {
+  user: PublicUser;
+  followers_count: number;
+  following_count: number;
+  friends_count: number;
+  public_repos: Repository[];
+  contributions: AuditEvent[];
+  contribution_dates?: string[];
+  followers: PublicUser[];
+  following: PublicUser[];
+}
+
+export interface FriendshipItem {
+  id: string;
+  requester_id: string;
+  addressee_id: string;
+  status: string;
+  user: PublicUser;
+  created_at: string;
+}
+
+export interface FriendsOverview {
+  friends: PublicUser[];
+  incoming_requests: FriendshipItem[];
+  outgoing_requests: FriendshipItem[];
+}
+
+export interface Collaborator {
+  id: string;
+  repository_id: string;
+  user_id: string;
+  role: string;
+  user: PublicUser;
 }
 
 export interface WorkspaceFileEntry {
