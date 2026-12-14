@@ -3,9 +3,10 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: atheon-backend
+    container_name: orcus-backend
     ports:
       - "8000:8000"
+      - "8001-8010:8001-8010"
     env_file:
       - ./backend/.env
     environment:
@@ -26,7 +27,7 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
-    container_name: atheon-frontend
+    container_name: orcus-frontend
     ports:
       - "5173:80"
     depends_on:

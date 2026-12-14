@@ -328,7 +328,7 @@ export const RepoBrowserView: React.FC<RepoBrowserViewProps> = ({
     details?.contributors.find((c) => c.role === "owner")?.name ||
     user?.username ||
     user?.name ||
-    "atheon";
+    "ORCUS";
 
   return (
     <div
@@ -518,7 +518,7 @@ export const RepoBrowserView: React.FC<RepoBrowserViewProps> = ({
             <ArrowLeft size={13} /> Dashboard
           </button>
           <span style={{ fontSize: 12, color: "#94a3b8" }}>
-            {repo.description || "Git repository hosted on ATHEON"}
+            {repo.description || "Git repository hosted on ORCUS"}
           </span>
         </div>
 

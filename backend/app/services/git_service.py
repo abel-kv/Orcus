@@ -47,7 +47,7 @@ def _template_files(template: str, repo_name: str) -> dict[str, str]:
     """Starter files for MVP runtime templates (Python, Node.js, static web)."""
     if template == "python":
         return {
-            "README.md": f"# {repo_name}\n\nPython starter project running in ATHEON.\n",
+            "README.md": f"# {repo_name}\n\nPython starter project running in ORCUS.\n",
             "app.py": (
                 "from http.server import BaseHTTPRequestHandler, HTTPServer\n"
                 "import os\n\n"
@@ -71,7 +71,7 @@ def _template_files(template: str, repo_name: str) -> dict[str, str]:
         }
     if template == "node":
         return {
-            "README.md": f"# {repo_name}\n\nNode.js starter project running in ATHEON.\n",
+            "README.md": f"# {repo_name}\n\nNode.js starter project running in ORCUS.\n",
             "package.json": (
                 '{\n'
                 f'  "name": "{repo_name.lower()}",\n'
@@ -103,22 +103,22 @@ def _template_files(template: str, repo_name: str) -> dict[str, str]:
         }
     if template == "static":
         return {
-            "README.md": f"# {repo_name}\n\nStatic web starter project running in ATHEON.\n",
+            "README.md": f"# {repo_name}\n\nStatic web starter project running in ORCUS.\n",
             "index.html": (
                 "<!doctype html>\n"
                 "<html lang=\"en\">\n"
                 "<head><meta charset=\"utf-8\"><title>" + repo_name + "</title></head>\n"
                 "<body>\n"
                 f"  <h1>{repo_name}</h1>\n"
-                "  <p>Static preview served from ATHEON.</p>\n"
+                "  <p>Static preview served from ORCUS.</p>\n"
                 "  <script src=\"app.js\"></script>\n"
                 "</body>\n"
                 "</html>\n"
             ),
-            "app.js": "console.log('ATHEON static starter ready');\n",
+            "app.js": "console.log('ORCUS static starter ready');\n",
         }
     return {
-        "README.md": f"# {repo_name}\n\nInitialized in ATHEON.\n",
+        "README.md": f"# {repo_name}\n\nInitialized in ORCUS.\n",
     }
 
 

@@ -11,9 +11,9 @@ export const AtheonLogo: React.FC<AtheonLogoProps> = ({
   showWordmark = false,
   subtitle,
 }) => {
-  const shieldGrad = `atheon-shield-${size}`;
-  const aGrad = `atheon-a-${size}`;
-  const bgGrad = `atheon-bg-${size}`;
+  const shieldGrad = `ORCUS-shield-${size}`;
+  const aGrad = `ORCUS-a-${size}`;
+  const bgGrad = `ORCUS-bg-${size}`;
 
   return (
     <div style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
@@ -140,7 +140,7 @@ export const AtheonLogo: React.FC<AtheonLogoProps> = ({
               WebkitTextFillColor: "transparent",
             }}
           >
-            ATHEON
+            ORCUS
           </div>
           {subtitle && (
             <div style={{ fontSize: 11, color: "#94a3b8", marginTop: 1 }}>{subtitle}</div>

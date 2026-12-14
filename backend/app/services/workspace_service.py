@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -61,7 +62,14 @@ def resolve_safe_path(workspace_dir: Path, rel_path: str) -> Path:
     return target
 
 
-def _find_free_port() -> int:
+def _find_free_port(start_port: int = 8001, end_port: int = 8050) -> int:
+    for port in range(start_port, end_port + 1):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            try:
+                sock.bind(("0.0.0.0", port))
+                return port
+            except OSError:
+                continue
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.bind(("127.0.0.1", 0))
         return int(sock.getsockname()[1])
@@ -326,99 +334,75 @@ class WorkspaceManager:
         )
         return proc.returncode, proc.stdout, proc.stderr
 
-    def install_dependencies(self, workspace: Workspace, timeout: int = 120) -> tuple[int, str, str]:
-        """Auto-detect and install Python (requirements.txt) or Node (package.json) dependencies."""
-        ws_dir = Path(workspace.local_path)
-        if not ws_dir.exists():
-            raise WorkspaceError("Workspace directory does not exist")
-        env = _sanitized_sandbox_env()
-        outputs: list[str] = []
-        errors: list[str] = []
-        last_code = 0
-
-        req_file = ws_dir / "requirements.txt"
-        pkg_file = ws_dir / "package.json"
-
-        if req_file.is_file():
-            proc = subprocess.run(
-                [sys.executable, "-m", "pip", "install", "-r", "requirements.txt"],
-                cwd=str(ws_dir),
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-                check=False,
-            )
-            last_code = proc.returncode
-            if proc.stdout:
-                outputs.append(proc.stdout)
-            if proc.stderr:
-                errors.append(proc.stderr)
-
-        if pkg_file.is_file() and last_code == 0:
-            npm_bin = "npm.cmd" if os.name == "nt" else "npm"
-            proc = subprocess.run(
-                [npm_bin, "install"],
-                cwd=str(ws_dir),
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-                check=False,
-            )
-            last_code = proc.returncode
-            if proc.stdout:
-                outputs.append(proc.stdout)
-            if proc.stderr:
-                errors.append(proc.stderr)
-
-        if not req_file.is_file() and not pkg_file.is_file():
-            outputs.append("No requirements.txt or package.json found to install.")
-
-        return last_code, "\n".join(outputs), "\n".join(errors)
-
-    def _infer_run_command(self, workspace: Workspace, custom_command: str | None) -> list[str]:
+    def _infer_run_command(
+        self, workspace: Workspace, custom_command: str | None, port: int = 8000
+    ) -> list[str]:
         if custom_command:
             if is_destructive_or_external_command(custom_command):
                 raise WorkspaceError("Disallowed command in preview runner")
+            resolved = custom_command.replace("{PORT}", str(port))
             if os.name == "nt":
-                return ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", custom_command]
-            return ["sh", "-lc", custom_command]
+                return ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", resolved]
+            return ["sh", "-lc", resolved]
 
         ws_dir = Path(workspace.local_path)
-        if workspace.runtime == "node" or (ws_dir / "package.json").exists():
+        pkg_file = ws_dir / "package.json"
+        if workspace.runtime == "node" or pkg_file.exists():
+            npm_bin = "npm.cmd" if os.name == "nt" else "npm"
+            if pkg_file.exists():
+                try:
+                    import json
+
+                    pkg = json.loads(pkg_file.read_text(encoding="utf-8", errors="replace"))
+                    scripts = pkg.get("scripts") or {}
+                    deps = {**(pkg.get("dependencies") or {}), **(pkg.get("devDependencies") or {})}
+                    if "next" in deps and "dev" in scripts:
+                        return [npm_bin, "run", "dev", "--", "-p", str(port), "-H", "0.0.0.0"]
+                    if "vite" in deps and "dev" in scripts:
+                        return [npm_bin, "run", "dev", "--", "--host", "0.0.0.0", "--port", str(port)]
+                    if "dev" in scripts:
+                        return [npm_bin, "run", "dev"]
+                    if "start" in scripts:
+                        return [npm_bin, "start"]
+                except Exception:
+                    pass
+            if (ws_dir / "server.js").exists():
+                return ["node", "server.js"]
             return ["node", "index.js"]
         if workspace.runtime == "static" or (
             (ws_dir / "index.html").exists() and not (ws_dir / "app.py").exists()
         ):
-            return ["python", "-m", "http.server", os.environ.get("PORT", "8000")]
+            return ["python", "-m", "http.server", str(port), "--bind", "0.0.0.0"]
         if (ws_dir / "app.py").exists():
             return ["python", "app.py"]
-        return ["python", "-m", "http.server", "8000"]
+        if (ws_dir / "main.py").exists():
+            return ["python", "main.py"]
+        return ["python", "-m", "http.server", str(port), "--bind", "0.0.0.0"]
 
     def start_preview_app(self, workspace: Workspace, custom_command: str | None = None) -> tuple[int, str]:
         self.stop_preview_app(workspace.id)
         port = _find_free_port()
         ws_dir = Path(workspace.local_path)
-        cmd = self._infer_run_command(workspace, custom_command)
-        # Ensure http.server uses the allocated port
-        if cmd[:3] == ["python", "-m", "http.server"]:
-            cmd = ["python", "-m", "http.server", str(port), "--bind", "127.0.0.1"]
+        cmd = self._infer_run_command(workspace, custom_command, port=port)
 
         env = _sanitized_sandbox_env(port=port)
-        proc = subprocess.Popen(
-            cmd,
-            cwd=str(ws_dir),
-            env=env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
+        popen_kwargs: dict[str, Any] = {
+            "cwd": str(ws_dir),
+            "env": env,
+            "stdout": subprocess.PIPE,
+            "stderr": subprocess.PIPE,
+            "text": True,
+        }
+        if os.name != "nt":
+            popen_kwargs["start_new_session"] = True
+        proc = subprocess.Popen(cmd, **popen_kwargs)
         # Give server a brief moment to bind
-        time.sleep(0.4)
+        time.sleep(0.8)
         if proc.poll() is not None:
             err = proc.stderr.read() if proc.stderr else ""
-            raise WorkspaceError(f"Application exited immediately: {err.strip()}")
+            out = proc.stdout.read() if proc.stdout else ""
+            detail = (err or out).strip()
+            raise WorkspaceError(f"Application exited immediately: {detail}")
 
         cmd_str = " ".join(cmd)
         self._running_apps[workspace.id] = RunningAppHandle(process=proc, port=port, command=cmd_str)
@@ -435,11 +419,15 @@ class WorkspaceManager:
                 check=False,
             )
         else:
-            proc.terminate()
             try:
+                pgid = os.getpgid(proc.pid)
+                os.killpg(pgid, signal.SIGTERM)
                 proc.wait(timeout=3)
-            except subprocess.TimeoutExpired:
-                proc.kill()
+            except (ProcessLookupError, subprocess.TimeoutExpired, OSError):
+                try:
+                    os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+                except (ProcessLookupError, OSError):
+                    proc.kill()
 
     def stop_preview_app(self, workspace_id: str) -> None:
         handle = self._running_apps.pop(workspace_id, None)
@@ -474,6 +462,10 @@ class WorkspaceManager:
                     continue
                 if is_destructive_or_external_command(clean_cmd):
                     raise WorkspaceError(f"Disallowed install command: {clean_cmd}")
+                if "npm install" in clean_cmd and "--no-audit" not in clean_cmd:
+                    clean_cmd = f"{clean_cmd} --no-audit --no-fund --prefer-offline"
+                elif "pip install" in clean_cmd and "--disable-pip-version-check" not in clean_cmd:
+                    clean_cmd = f"{clean_cmd} --disable-pip-version-check -q"
                 shell_cmd = (
                     ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", clean_cmd]
                     if os.name == "nt"
@@ -524,15 +516,17 @@ class WorkspaceManager:
                 if os.name == "nt"
                 else ["sh", "-lc", resolved_cmd]
             )
-            proc = subprocess.Popen(
-                shell_cmd,
-                cwd=str(svc_cwd),
-                env=env,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                bufsize=1,
-            )
+            popen_kwargs: dict[str, Any] = {
+                "cwd": str(svc_cwd),
+                "env": env,
+                "stdout": subprocess.PIPE,
+                "stderr": subprocess.STDOUT,
+                "text": True,
+                "bufsize": 1,
+            }
+            if os.name != "nt":
+                popen_kwargs["start_new_session"] = True
+            proc = subprocess.Popen(shell_cmd, **popen_kwargs)
             handle = RunningProjectService(
                 name=str(svc.get("name") or f"service-{idx + 1}"),
                 cwd=raw_cwd,
@@ -622,53 +616,65 @@ class WorkspaceManager:
             db.commit()
         return stopped_ids
 
-    def install_dependencies(self, workspace: Workspace, timeout: int = 120) -> tuple[int, str, str]:
+    def install_dependencies(self, workspace: Workspace, timeout: int = 240) -> tuple[int, str, str]:
         """Auto-detect and install Python (requirements.txt) or Node (package.json) dependencies."""
         ws_dir = Path(workspace.local_path)
         if not ws_dir.exists():
             raise WorkspaceError("Workspace directory does not exist")
         env = _sanitized_sandbox_env()
+        if os.name != "nt":
+            env.setdefault("npm_config_cache", "/tmp/.npm")
         outputs: list[str] = []
         errors: list[str] = []
         last_code = 0
 
-        req_file = ws_dir / "requirements.txt"
-        pkg_file = ws_dir / "package.json"
+        req_candidates = [ws_dir / "requirements.txt", ws_dir / "backend" / "requirements.txt"]
+        pkg_candidates = [ws_dir / "package.json", ws_dir / "frontend" / "package.json"]
+        found_any = False
 
-        if req_file.is_file():
-            proc = subprocess.run(
-                [sys.executable, "-m", "pip", "install", "-r", "requirements.txt"],
-                cwd=str(ws_dir),
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-                check=False,
-            )
-            last_code = proc.returncode
-            if proc.stdout:
-                outputs.append(proc.stdout)
-            if proc.stderr:
-                errors.append(proc.stderr)
+        try:
+            for req_file in req_candidates:
+                if req_file.is_file():
+                    found_any = True
+                    proc = subprocess.run(
+                        [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "-q", "-r", str(req_file)],
+                        cwd=str(req_file.parent),
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                        timeout=timeout,
+                        check=False,
+                    )
+                    last_code = proc.returncode
+                    if proc.stdout:
+                        outputs.append(proc.stdout)
+                    if proc.stderr:
+                        errors.append(proc.stderr)
 
-        if pkg_file.is_file() and last_code == 0:
-            npm_bin = "npm.cmd" if os.name == "nt" else "npm"
-            proc = subprocess.run(
-                [npm_bin, "install"],
-                cwd=str(ws_dir),
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-                check=False,
-            )
-            last_code = proc.returncode
-            if proc.stdout:
-                outputs.append(proc.stdout)
-            if proc.stderr:
-                errors.append(proc.stderr)
+            for pkg_file in pkg_candidates:
+                if pkg_file.is_file() and last_code == 0:
+                    found_any = True
+                    npm_bin = "npm.cmd" if os.name == "nt" else "npm"
+                    proc = subprocess.run(
+                        [npm_bin, "install", "--no-audit", "--no-fund", "--prefer-offline"],
+                        cwd=str(pkg_file.parent),
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                        timeout=timeout,
+                        check=False,
+                    )
+                    last_code = proc.returncode
+                    if proc.stdout:
+                        outputs.append(proc.stdout)
+                    if proc.stderr:
+                        errors.append(proc.stderr)
+        except subprocess.TimeoutExpired as exc:
+            raise WorkspaceError(f"Dependency installation timed out after {timeout}s") from exc
+        except OSError as exc:
+            raise WorkspaceError(f"Dependency installer could not be executed: {exc}") from exc
 
-        if not req_file.is_file() and not pkg_file.is_file():
+        if not found_any:
             outputs.append("No requirements.txt or package.json found to install.")
 
         return last_code, "\n".join(outputs), "\n".join(errors)

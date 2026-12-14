@@ -83,7 +83,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
         <button
           type="button"
           onClick={onBack}
-          title="Return to ATHEON Home"
+          title="Return to ORCUS Home"
           style={{
             display: "flex",
             alignItems: "center",
@@ -159,7 +159,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="developer@atheon.dev"
+              placeholder="developer@ORCUS.dev"
               required
             />
           </div>
@@ -231,7 +231,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
               : mode === "login"
                 ? "Sign In"
                 : mode === "register"
-                  ? "Create ATHEON Account"
+                  ? "Create ORCUS Account"
                   : resetToken
                     ? "Confirm New Password"
                     : "Send Reset Email"}

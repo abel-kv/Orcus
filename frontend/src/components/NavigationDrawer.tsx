@@ -189,7 +189,7 @@ export const NavigationDrawer: React.FC<NavigationDrawerProps> = ({
               else onNavigateDashboard();
             }}
           >
-            <Bot size={16} color="#94a3b8" /> ATHEON AI
+            <Bot size={16} color="#94a3b8" /> ORCUS AI
           </button>
         </div>
 
@@ -287,7 +287,7 @@ export const NavigationDrawer: React.FC<NavigationDrawerProps> = ({
                   {r.name.slice(0, 1).toUpperCase()}
                 </span>
                 <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                  {user?.username || user?.name || "atheon"}/{r.name}
+                  {user?.username || user?.name || "ORCUS"}/{r.name}
                 </span>
               </button>
             ))}

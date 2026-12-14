@@ -554,8 +554,13 @@ async def proxy_workspace_preview(
         if authorized_user is None or authorized_user.id != ws.user_id:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Private workspace preview denied")
 
+    project_services = workspace_manager.get_project_status(ws.id)
+    primary_svc = next(
+        (s for s in project_services if s.get("status") == "running" and s.get("is_primary_preview")),
+        next((s for s in project_services if s.get("status") == "running"), None),
+    )
     handle = workspace_manager.get_preview_handle(ws.id)
-    port = handle.port if handle else ws.preview_port
+    port = primary_svc["port"] if primary_svc else (handle.port if handle else ws.preview_port)
     if not port:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Workspace app is not running")
 

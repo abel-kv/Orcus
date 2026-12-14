@@ -8,6 +8,7 @@ RUN npm ci
 COPY index.html tsconfig*.json vite.config.ts ./
 COPY src ./src
 
+ENV VITE_DOCKER_MODE=true
 RUN npm run build
 
 FROM nginx:alpine

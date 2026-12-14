@@ -75,7 +75,7 @@ const LANGUAGE_OPTIONS: { id: string; label: string; ext: string; starter: strin
   { id: "ruby", label: "Ruby", ext: "rb", starter: 'puts "Hello from Ruby!"\n' },
   { id: "html", label: "HTML", ext: "html", starter: '<!doctype html>\n<html>\n  <body>\n    <h1>Hello from HTML!</h1>\n  </body>\n</html>\n' },
   { id: "css", label: "CSS", ext: "css", starter: 'body {\n  font-family: system-ui, sans-serif;\n}\n' },
-  { id: "json", label: "JSON", ext: "json", starter: '{\n  "name": "atheon-project"\n}\n' },
+  { id: "json", label: "JSON", ext: "json", starter: '{\n  "name": "ORCUS-project"\n}\n' },
   { id: "markdown", label: "Markdown", ext: "md", starter: '# Notes\n' },
   { id: "shell", label: "Shell (sh/bash)", ext: "sh", starter: '#!/usr/bin/env sh\necho "Hello from Shell!"\n' },
   { id: "powershell", label: "PowerShell", ext: "ps1", starter: 'Write-Output "Hello from PowerShell!"\n' },
@@ -264,6 +264,9 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
   const [appPreviewTabOpen, setAppPreviewTabOpen] = useState(false);
   const [appPreviewTabActive, setAppPreviewTabActive] = useState(false);
   const [appPreviewReloadKey, setAppPreviewReloadKey] = useState(0);
+  const isDockerMode =
+    (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_DOCKER_MODE === "true";
+  const [useProxyPreview, setUseProxyPreview] = useState<boolean>(false);
 
   // AI Project Runner state
   const [runPlan, setRunPlan] = useState<AIProjectRunPlan | null>(null);
@@ -860,13 +863,16 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
   }
 
   const token = getStoredToken() || "";
-  const tokenizedPreviewUrl = previewPort
-    ? `http://${window.location.hostname}:${previewPort}/`
-    : previewUrl
-      ? ws.preview_public
-        ? previewUrl
-        : `${previewUrl}?token=${encodeURIComponent(token)}`
-      : null;
+  const proxyPreviewUrl = previewUrl
+    ? ws.preview_public
+      ? previewUrl
+      : `${previewUrl}?token=${encodeURIComponent(token)}`
+    : null;
+  const portPublished = Boolean(previewPort && (!isDockerMode || (previewPort >= 8001 && previewPort <= 8010)));
+  const tokenizedPreviewUrl =
+    !useProxyPreview && previewPort && portPublished
+      ? `http://${window.location.hostname}:${previewPort}/`
+      : proxyPreviewUrl;
   const activeLanguage = languageOverride ?? detectLanguage(activeFile ?? "");
   const activeLangLabel =
     LANGUAGE_OPTIONS.find((l) => l.id === activeLanguage)?.label ?? activeLanguage;
@@ -2319,6 +2325,20 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                           </span>
                         </div>
                         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                          {previewPort && proxyPreviewUrl && (
+                            <button
+                              type="button"
+                              className="btn"
+                              style={{ padding: "2px 8px", fontSize: 11, background: "#252526", borderColor: "#3c3c3c" }}
+                              onClick={() => {
+                                setUseProxyPreview((v) => !v);
+                                setAppPreviewReloadKey((k) => k + 1);
+                              }}
+                              title="Switch between Docker/Proxy preview and direct localhost port"
+                            >
+                              {useProxyPreview ? "Mode: Proxy" : `Mode: Direct :${previewPort}`}
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="btn"
@@ -2340,7 +2360,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                       </div>
                       <iframe
                         key={appPreviewReloadKey}
-                        title="ATHEON Live App Preview"
+                        title="ORCUS Live App Preview"
                         src={tokenizedPreviewUrl}
                         style={{ width: "100%", flex: 1, border: "none", background: "#ffffff" }}
                       />
@@ -2533,7 +2553,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
               {bottomTab === "ports" &&
                 (tokenizedPreviewUrl ? (
                   <iframe
-                    title="ATHEON Workspace App Preview"
+                    title="ORCUS Workspace App Preview"
                     src={tokenizedPreviewUrl}
                     style={{ width: "100%", height: "100%", border: "none", background: "#ffffff" }}
                   />
@@ -2874,7 +2894,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                     }}
                   >
                     <div style={{ fontWeight: 600, marginBottom: 4, color: "#75beff" }}>
-                      {m.role === "user" ? "You" : "ATHEON AI"}
+                      {m.role === "user" ? "You" : "ORCUS AI"}
                     </div>
                     {m.content}
                   </div>
@@ -2916,7 +2936,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                   resize: "none",
                   outline: "none",
                 }}
-                placeholder="Ask ATHEON AI (e.g. write a program to find sum)..."
+                placeholder="Ask ORCUS AI (e.g. write a program to find sum)..."
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
               />
@@ -2996,7 +3016,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
         <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
           <span>{activeLangLabel}</span>
           <span>UTF-8</span>
-          <span>ATHEON Codespaces</span>
+          <span>ORCUS Codespaces</span>
         </div>
       </div>
     </div>

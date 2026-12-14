@@ -8,7 +8,7 @@ from email.message import EmailMessage
 
 from app.core.config import settings
 
-logger = logging.getLogger("atheon.email")
+logger = logging.getLogger("ORCUS.email")
 
 
 class EmailService:
@@ -18,9 +18,9 @@ class EmailService:
         self.sent_dev_emails: list[dict[str, str]] = []
 
     def send_password_reset(self, *, to_email: str, reset_token: str) -> None:
-        subject = "ATHEON Password Reset"
+        subject = "ORCUS Password Reset"
         body = (
-            "You requested a password reset for your ATHEON account.\n\n"
+            "You requested a password reset for your ORCUS account.\n\n"
             f"Reset token: {reset_token}\n"
             f"This token expires in {settings.password_reset_expire_minutes} minutes.\n"
             "If you did not request this, you can safely ignore this message.\n"

@@ -152,7 +152,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
             marginBottom: 18,
           }}
         >
-          <Sparkles size={13} /> Let ATHEON handle the Codespace, Git &amp; AI Models
+          <Sparkles size={13} /> Let ORCUS handle the Codespace, Git &amp; AI Models
         </div>
 
         <h1
@@ -178,7 +178,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
         </h1>
 
         <p style={{ margin: "0 auto 28px", maxWidth: 660, fontSize: 16, lineHeight: 1.6, color: "#94a3b8" }}>
-          ATHEON combines a VS Code-style Monaco editor, integrated sandbox terminal, native Git &amp;
+          ORCUS combines a VS Code-style Monaco editor, integrated sandbox terminal, native Git &amp;
           Pull Requests, BYOK AI diff proposals, and isolated cloud previews in one workspace.
         </p>
 
@@ -206,7 +206,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
 
         {/* Hero Visual Workbench Mockup */}
         <FrameShell
-          title="ATHEON Studio — Codespace Workbench"
+          title="ORCUS Studio — Codespace Workbench"
           badge={<span className="badge badge-running">● running • 2 vCPU</span>}
         >
           <div style={{ display: "grid", gridTemplateColumns: "190px 1fr 270px", textAlign: "left", gap: 12 }}>
@@ -237,7 +237,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
 
             <div style={{ borderLeft: "1px solid #1e293b", paddingLeft: 12, fontSize: 12 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 700, marginBottom: 8 }}>
-                <Bot size={14} color="#60a5fa" /> ATHEON AI (Groq / Gemini)
+                <Bot size={14} color="#60a5fa" /> ORCUS AI (Groq / Gemini)
               </div>
               <div style={{ padding: 8, borderRadius: 6, background: "#0b101b", border: "1px solid #1e293b", color: "#cbd5e1" }}>
                 Analyzed <code>app.py</code> and prepared diff proposal.
@@ -250,9 +250,9 @@ export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
         </FrameShell>
       </section>
 
-      {/* Section 1: ATHEON Platform (2-column visual cards like GitHub screenshot) */}
+      {/* Section 1: ORCUS Platform (2-column visual cards like GitHub screenshot) */}
       <section id="platform" style={{ maxWidth: 1140, margin: "0 auto", padding: "36px 24px" }}>
-        <h2 style={{ textAlign: "center", fontSize: 30, margin: "0 0 28px" }}>ATHEON Platform</h2>
+        <h2 style={{ textAlign: "center", fontSize: 30, margin: "0 0 28px" }}>ORCUS Platform</h2>
 
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 24 }}>
           {/* Visual Card 1: Git & Pull Requests */}
@@ -284,7 +284,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
                 </div>
               </div>
             </FrameShell>
-            <h3 style={{ margin: "0 0 6px", fontSize: 18 }}>ATHEON Git &amp; Pull Requests</h3>
+            <h3 style={{ margin: "0 0 6px", fontSize: 18 }}>ORCUS Git &amp; Pull Requests</h3>
             <p style={{ margin: "0 0 14px", fontSize: 13, color: "#94a3b8" }}>
               Repository hosting, branch management, commit graphs, code review, and team collaboration.
             </p>
@@ -316,7 +316,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
                 </div>
               </div>
             </FrameShell>
-            <h3 style={{ margin: "0 0 6px", fontSize: 18 }}>ATHEON AI Assistant</h3>
+            <h3 style={{ margin: "0 0 6px", fontSize: 18 }}>ORCUS AI Assistant</h3>
             <p style={{ margin: "0 0 14px", fontSize: 13, color: "#94a3b8" }}>
               Context-aware AI coding agent with encrypted BYOK keys and mandatory diff approval before disk writes.
             </p>
@@ -327,9 +327,9 @@ export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
         </div>
       </section>
 
-      {/* Section 2: More ways to use ATHEON (2-col + 3-col visual cards like GitHub screenshot) */}
+      {/* Section 2: More ways to use ORCUS (2-col + 3-col visual cards like GitHub screenshot) */}
       <section id="more-ways" style={{ maxWidth: 1140, margin: "0 auto", padding: "36px 24px 64px" }}>
-        <h2 style={{ textAlign: "center", fontSize: 30, margin: "0 0 28px" }}>More ways to use ATHEON</h2>
+        <h2 style={{ textAlign: "center", fontSize: 30, margin: "0 0 28px" }}>More ways to use ORCUS</h2>
 
         {/* Row 1: 2 Columns */}
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20, marginBottom: 20 }}>
@@ -457,7 +457,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
         >
           <div style={{ padding: 32, borderRight: "1px solid #1e293b", display: "grid", gap: 18, alignContent: "space-between" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11, fontWeight: 700, letterSpacing: 1, color: "#94a3b8" }}>
-              BUILT WITH ATHEON
+              BUILT WITH ORCUS
               <span style={{ width: 8, height: 8, background: "#10b981", display: "inline-block" }} />
             </div>
             <h2 style={{ margin: 0, fontSize: 30, lineHeight: 1.2, fontWeight: 700 }}>
@@ -470,7 +470,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
           <div style={{ padding: 32, display: "grid", gap: 20, alignContent: "space-between" }}>
             <p style={{ margin: 0, fontSize: 14, lineHeight: 1.6, color: "#94a3b8" }}>
               Every project adds something new to the community. Explore what developers are
-              building across ATHEON, then create an account and contribute your own.
+              building across ORCUS, then create an account and contribute your own.
             </p>
             <form
               onSubmit={(e) => {
@@ -499,7 +499,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
                 className="btn btn-success"
                 style={{ fontWeight: 600 }}
               >
-                Sign up for ATHEON
+                Sign up for ORCUS
               </button>
             </form>
           </div>
@@ -548,7 +548,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
                 links: [
                   "Cloud IDE",
                   "Codespaces",
-                  "ATHEON AI",
+                  "ORCUS AI",
                   "Pull Requests",
                   "File Previews",
                   "Intelligent Git",
@@ -577,9 +577,9 @@ export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
                 ],
               },
               {
-                heading: "ATHEON",
+                heading: "ORCUS",
                 links: [
-                  "About ATHEON",
+                  "About ORCUS",
                   "Security & Privacy",
                   "Architecture",
                   "Sign In",
@@ -635,7 +635,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
             }}
           >
             <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-              <span>© 2026 ATHEON STUDIO</span>
+              <span>© 2026 ORCUS STUDIO</span>
               <span>TERMS</span>
               <span>PRIVACY</span>
               <span>SECURITY</span>

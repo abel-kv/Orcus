@@ -61,7 +61,7 @@ export const App: React.FC = () => {
   if (checkingAuth) {
     return (
       <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", color: "var(--text-muted)" }}>
-        Loading ATHEON...
+        Loading ORCUS...
       </div>
     );
   }
