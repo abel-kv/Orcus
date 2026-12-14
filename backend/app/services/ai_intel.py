@@ -430,12 +430,11 @@ def _detect_deterministic_run_plan(ws_dir: Path, file_paths: list[str]) -> dict[
     )
     if pkg_path:
         node_cwd = "frontend" if pkg_path == "frontend/package.json" else "."
-        has_node_modules = any(
-            p.startswith(f"{node_cwd}/node_modules/" if node_cwd != "." else "node_modules/")
-            for p in file_paths
-        )
+        node_modules_dir = (ws_dir / node_cwd / "node_modules") if node_cwd != "." else (ws_dir / "node_modules")
+        has_node_modules = node_modules_dir.is_dir() and any(node_modules_dir.iterdir())
         if not has_node_modules:
-            install_commands.append("npm install" if node_cwd == "." else f"cd {node_cwd} && npm install")
+            install_cmd = "npm install --no-audit --no-fund --prefer-offline"
+            install_commands.append(install_cmd if node_cwd == "." else f"cd {node_cwd} && {install_cmd}")
         pkg_raw = _read_snippet(ws_dir, pkg_path) or "{}"
         try:
             pkg = json.loads(pkg_raw)
@@ -445,10 +444,10 @@ def _detect_deterministic_run_plan(ws_dir: Path, file_paths: list[str]) -> dict[
         deps = {**(pkg.get("dependencies") or {}), **(pkg.get("devDependencies") or {})}
         if "vite" in deps:
             project_parts.append("Vite/React" if "react" in deps else "Vite")
-            cmd = "npm run dev -- --host 127.0.0.1 --port {PORT}"
+            cmd = "npm run dev -- --host 0.0.0.0 --port {PORT}"
         elif "next" in deps:
             project_parts.append("Next.js")
-            cmd = "npm run dev -- -p {PORT} -H 127.0.0.1"
+            cmd = "npm run dev -- -p {PORT} -H 0.0.0.0"
         elif "dev" in scripts:
             project_parts.append("Node.js")
             cmd = "npm run dev"
@@ -541,6 +540,10 @@ def generate_project_run_plan(workspace: Workspace, resolution: ProviderResoluti
     fallback = _detect_deterministic_run_plan(ws_dir, file_paths)
 
     if resolution.provider.lower() == "mock":
+        return fallback
+
+    # Fast-path: return immediately for well-known stacks (Vite, Next.js, FastAPI, Django, Node)
+    if any(tag in fallback["project_type"] for tag in ("Next.js", "Vite", "FastAPI", "Django")):
         return fallback
 
     key_files = [
@@ -681,7 +684,7 @@ def diagnose_project_run_failure(
         }
     if "address already in use" in lower or "eaddrinuse" in lower:
         return {
-            "diagnosis": "The target port is already in use. Ensure the command uses `{PORT}` so ATHEON assigns a free port.",
+            "diagnosis": "The target port is already in use. Ensure the command uses `{PORT}` so ORCUS assigns a free port.",
             "suggested_command": command if "{PORT}" in command else f"{command} --port {{PORT}}",
             "suggested_install_commands": [],
         }

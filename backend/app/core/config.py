@@ -28,7 +28,7 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    app_name: str = "ATHEON"
+    app_name: str = "ORCUS"
     environment: str = "development"
     debug: bool = False
 

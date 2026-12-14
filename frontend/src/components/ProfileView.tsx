@@ -202,7 +202,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             <Users size={14} /> Friends &amp; Find Users
           </button>
         </div>
-        <div style={{ fontSize: 13, color: "#94a3b8" }}>ATHEON Developer Profile</div>
+        <div style={{ fontSize: 13, color: "#94a3b8" }}>ORCUS Developer Profile</div>
       </div>
 
       <div
@@ -427,7 +427,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               >
                 PRO
               </span>
-              <span style={{ color: "#8b949e" }}>ATHEON Developer</span>
+              <span style={{ color: "#8b949e" }}>ORCUS Developer</span>
             </div>
           </div>
         </div>
@@ -492,7 +492,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         <span className={`badge badge-${repo.visibility}`}>{repo.visibility}</span>
                       </div>
                       <div style={{ fontSize: 12, color: "#94a3b8" }}>
-                        {repo.description || "Git repository hosted on ATHEON"}
+                        {repo.description || "Git repository hosted on ORCUS"}
                       </div>
                     </button>
                   ))}

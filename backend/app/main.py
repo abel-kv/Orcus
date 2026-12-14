@@ -1,10 +1,11 @@
-"""ATHEON FastAPI entrypoint with DB bootstrap and background idle workspace reaper."""
+"""ORCUS FastAPI entrypoint with DB bootstrap and background idle workspace reaper."""
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
 from collections.abc import AsyncIterator
+from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -47,6 +48,24 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
                 ]:
                     if col_name not in u_cols:
                         conn.exec_driver_sql(f"ALTER TABLE users ADD COLUMN {col_name} {col_def}")
+
+    # Re-anchor repository & workspace local_path across OS environments (e.g., Windows -> Linux Docker)
+    db = SessionLocal()
+    try:
+        repos = db.query(models.Repository).all()
+        for repo in repos:
+            expected_repo_path = settings.repos_dir / f"{repo.id}.git"
+            if not Path(repo.local_path).exists() and expected_repo_path.exists():
+                repo.local_path = str(expected_repo_path)
+        workspaces = db.query(models.Workspace).all()
+        for ws in workspaces:
+            expected_ws_path = settings.workspaces_dir / ws.id
+            if not Path(ws.local_path).exists() and expected_ws_path.exists():
+                ws.local_path = str(expected_ws_path)
+        db.commit()
+    finally:
+        db.close()
+
     reaper_task = asyncio.create_task(_idle_reaper_loop())
     try:
         yield
@@ -57,7 +76,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(
-    title="ATHEON API",
+    title="ORCUS API",
     version="0.1.0",
     description="AI-Native Cloud Development and Repository Management Platform",
     lifespan=lifespan,
@@ -74,7 +93,7 @@ app.add_middleware(
 
 @app.get("/health")
 def health() -> dict[str, str]:
-    return {"status": "ok", "service": "atheon-api"}
+    return {"status": "ok", "service": "orcus-api"}
 
 
 app.include_router(auth.router, prefix="/api")

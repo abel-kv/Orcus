@@ -157,7 +157,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
             Dashboard
           </button>
         </div>
-        <div style={{ fontSize: 13, color: "#94a3b8" }}>ATHEON Friends &amp; Contributors</div>
+        <div style={{ fontSize: 13, color: "#94a3b8" }}>ORCUS Friends &amp; Contributors</div>
       </div>
 
       <div

@@ -577,7 +577,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           </div>
 
                           <div style={{ fontSize: 12, color: "#94a3b8", marginTop: 8, minHeight: 32 }}>
-                            {repo.description || "Git repository hosted on ATHEON"}
+                            {repo.description || "Git repository hosted on ORCUS"}
                           </div>
 
                           <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
@@ -777,7 +777,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <option value="groq">Groq</option>
                   <option value="openrouter">OpenRouter</option>
                   <option value="ollama">Ollama (Local)</option>
-                  <option value="mock">ATHEON Offline Assistant</option>
+                  <option value="mock">ORCUS Offline Assistant</option>
                 </select>
                 <input
                   className="input"

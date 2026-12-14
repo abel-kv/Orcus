@@ -1,8 +1,8 @@
-# ATHEON
+# ORCUS
 
 *Build beyond boundaries*
 
-**ATHEON** is an AI-native cloud development and repository management platform combining Git-based repository hosting, browser-based cloud workspaces, a Monaco-powered Cloud IDE, AI-assisted engineering & project execution, and developer collaboration in one unified workspace.
+**ORCUS** is an AI-native cloud development and repository management platform combining Git-based repository hosting, browser-based cloud workspaces, a Monaco-powered Cloud IDE, AI-assisted engineering & project execution, and developer collaboration in one unified workspace.
 
 ---
 
@@ -34,7 +34,7 @@
 
 ## Tech Stack
 
-- **Backend:** Python 3.13, FastAPI, SQLAlchemy, SQLite (`backend/data/atheon.db`), Pydantic v2, HTTPX, Passlib/JWT, Cryptography (Fernet).
+- **Backend:** Python 3.13, FastAPI, SQLAlchemy, SQLite (`backend/data/ORCUS.db`), Pydantic v2, HTTPX, Passlib/JWT, Cryptography (Fernet).
 - **Frontend:** React, TypeScript, Vite, Monaco Editor (`@monaco-editor/react`), Lucide Icons.
 
 ---
@@ -42,7 +42,7 @@
 ## Project Structure
 
 ```text
-d:\Atheon\
+d:\ORCUS\
 ├── backend/
 │   ├── app/
 │   │   ├── api/routes/      # auth, repos, workspaces, ai, social, usage
@@ -51,7 +51,7 @@ d:\Atheon\
 │   │   ├── schemas/         # Pydantic request/response schemas
 │   │   ├── services/        # ai_gateway, ai_intel, git_service, workspace_service, email_service
 │   │   └── main.py          # FastAPI entrypoint & idle reaper
-│   ├── data/                # SQLite DB (atheon.db), bare repos (repos/), workspaces (workspaces/)
+│   ├── data/                # SQLite DB (ORCUS.db), bare repos (repos/), workspaces (workspaces/)
 │   ├── tests/               # Pytest suite
 │   ├── .env                 # Environment configuration (ATHEON_*)
 │   └── requirements.txt
@@ -79,7 +79,7 @@ d:\Atheon\
 
 ### 1. Backend Setup & Run
 ```powershell
-cd d:\Atheon\backend
+cd d:\ORCUS\backend
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\uvicorn.exe app.main:app --host 127.0.0.1 --port 8000
 ```
@@ -88,7 +88,7 @@ cd d:\Atheon\backend
 
 ### 2. Frontend Setup & Run
 ```powershell
-cd d:\Atheon\frontend
+cd d:\ORCUS\frontend
 npm install
 npm run dev -- --host 127.0.0.1 --port 5173
 ```
@@ -106,12 +106,12 @@ Configure platform AI defaults or security secrets using `ATHEON_*` variables in
 
 ### Backend Tests
 ```powershell
-cd d:\Atheon\backend
+cd d:\ORCUS\backend
 .\.venv\Scripts\pytest.exe -q
 ```
 
 ### Frontend Production Build
 ```powershell
-cd d:\Atheon\frontend
+cd d:\ORCUS\frontend
 npm run build
 ```
