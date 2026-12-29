@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
   Award,
@@ -12,6 +12,7 @@ import {
   Users,
 } from "lucide-react";
 import { api } from "../api/client";
+import { AVATAR_LIST, isAvatarImage, UserAvatar } from "./UserAvatar";
 import type { Repository, User, UserProfileDetail } from "../types";
 
 interface ProfileViewProps {
@@ -224,25 +225,29 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               borderRadius: "50%",
               background: "var(--bg-elevated)",
               border: "2px solid var(--border)",
-              boxShadow: "0 8px 28px rgba(37, 99, 235, 0.18)",
+              boxShadow: "0 8px 28px rgba(15, 23, 42, 0.18)",
               display: "grid",
               placeItems: "center",
               overflow: "hidden",
             }}
           >
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 28px)", gap: 2 }}>
-              {identicon.flat().map((filled, idx) => (
-                <div
-                  key={idx}
-                  style={{
-                    width: 28,
-                    height: 28,
-                    background: filled ? displayColor : "transparent",
-                    borderRadius: 3,
-                  }}
-                />
-              ))}
-            </div>
+            {isAvatarImage(displayColor) ? (
+              <UserAvatar name={displayName} avatar={displayColor} size={236} />
+            ) : (
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 28px)", gap: 2 }}>
+                {identicon.flat().map((filled, idx) => (
+                  <div
+                    key={idx}
+                    style={{
+                      width: 28,
+                      height: 28,
+                      background: filled ? displayColor : "transparent",
+                      borderRadius: 3,
+                    }}
+                  />
+                ))}
+              </div>
+            )}
           </div>
 
           <div>
@@ -306,15 +311,47 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   value={website}
                   onChange={(e) => setWebsite(e.target.value)}
                 />
-                <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12 }}>
-                  <span>Avatar Color:</span>
-                  <input
-                    type="color"
-                    value={avatarColor}
-                    onChange={(e) => setAvatarColor(e.target.value)}
-                    style={{ width: 36, height: 26, border: "none", background: "transparent" }}
-                  />
-                </label>
+                <div style={{ display: "grid", gap: 6 }}>
+                  <span style={{ fontSize: 12, color: "var(--text-muted)" }}>Choose Avatar:</span>
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(5, 1fr)",
+                      gap: 6,
+                      padding: 8,
+                      borderRadius: 8,
+                      background: "var(--bg)",
+                      border: "1px solid var(--border)",
+                    }}
+                  >
+                    {AVATAR_LIST.map((av) => {
+                      const selected = avatarColor === av;
+                      return (
+                        <button
+                          key={av}
+                          type="button"
+                          onClick={() => setAvatarColor(av)}
+                          title="Select avatar"
+                          style={{
+                            padding: 2,
+                            borderRadius: "50%",
+                            border: selected ? "2px solid var(--text)" : "2px solid transparent",
+                            background: "transparent",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                          }}
+                        >
+                          <img
+                            src={av}
+                            alt="Avatar option"
+                            style={{ width: 38, height: 38, borderRadius: "50%", objectFit: "cover", display: "block" }}
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
                 <div style={{ display: "flex", gap: 6 }}>
                   <button
                     className="btn btn-success"

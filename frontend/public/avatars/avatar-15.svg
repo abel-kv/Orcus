@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160">
+  <defs><clipPath id="c"><circle cx="80" cy="80" r="78"/></clipPath></defs>
+  <g clip-path="url(#c)">
+    <circle cx="80" cy="80" r="78" fill="#f5a642"/>
+    <path d="M36 160 C38 126, 58 118, 80 118 C102 118, 122 126, 124 160 Z" fill="#849b2f"/>
+    <rect x="70" y="100" width="20" height="24" rx="6" fill="#472110"/>
+    <path d="M62 68 C62 48, 98 48, 98 68 Z" fill="#e5e7eb"/>
+    <rect x="62" y="60" width="36" height="44" rx="16" fill="#472110"/>
+    <circle cx="61" cy="82" r="5" fill="#472110"/>
+    <circle cx="99" cy="82" r="5" fill="#472110"/>
+    <circle cx="72" cy="77" r="2.4" fill="#1e293b"/>
+    <circle cx="88" cy="77" r="2.4" fill="#1e293b"/>
+    
+    <path d="M73 91 Q80 96 87 91" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round"/>
+    <rect x="66" y="73" width="12" height="8" rx="2" fill="none" stroke="#111827" stroke-width="2"/><rect x="82" y="73" width="12" height="8" rx="2" fill="none" stroke="#111827" stroke-width="2"/><line x1="78" y1="77" x2="82" y2="77" stroke="#111827" stroke-width="2"/>
+    <rect x="80" y="0" width="80" height="160" fill="#000000" fill-opacity="0.07"/>
+  </g>
+</svg>

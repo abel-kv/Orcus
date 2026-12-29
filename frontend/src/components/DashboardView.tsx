@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Activity,
   Bot,
@@ -34,6 +34,7 @@ import type {
 } from "../types";
 import { CreateRepoDrawer } from "./CreateRepoDrawer";
 import { OrcusMark } from "./OrcusMark";
+import { UserAvatar } from "./UserAvatar";
 
 interface DashboardViewProps {
   user: User;
@@ -379,23 +380,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-          <div
-            style={{
-              width: 32,
-              height: 32,
-              borderRadius: "50%",
-              background: user.avatar_color || "var(--border)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              fontSize: 13,
-              fontWeight: 700,
-              color: "var(--text)",
-              flexShrink: 0,
-            }}
-          >
-            {user.name.slice(0, 1).toUpperCase()}
-          </div>
+          <UserAvatar name={user.name} avatar={user.avatar_color} size={32} />
           <div style={{ minWidth: 0 }}>
             <div
               style={{

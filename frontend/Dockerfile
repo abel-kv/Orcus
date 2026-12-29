@@ -7,6 +7,7 @@ RUN npm ci
 
 COPY index.html tsconfig*.json vite.config.ts ./
 COPY src ./src
+COPY public ./public
 
 ENV VITE_DOCKER_MODE=true
 RUN npm run build

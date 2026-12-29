@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
   Check,
@@ -9,6 +9,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "../api/client";
+import { isAvatarImage } from "./UserAvatar";
 import type {
   Collaborator,
   FriendsOverview,
@@ -45,6 +46,22 @@ const SmallIdenticon: React.FC<{ seed: string; color?: string }> = ({
   seed,
   color = "#7ee787",
 }) => {
+  if (isAvatarImage(color)) {
+    return (
+      <img
+        src={color}
+        alt={seed}
+        style={{
+          width: 48,
+          height: 48,
+          borderRadius: "50%",
+          objectFit: "cover",
+          flexShrink: 0,
+          border: "1px solid var(--border)",
+        }}
+      />
+    );
+  }
   const grid = useMemo(() => buildIdenticonGrid(seed), [seed]);
   return (
     <div
