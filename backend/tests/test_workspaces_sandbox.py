@@ -152,6 +152,26 @@ def test_run_preview_and_idle_reaper(test_client: TestClient) -> None:
     _, ws = _create_repo_and_workspace(test_client, token, template="python")
     ws_id = ws["id"]
 
+    write_app = test_client.put(
+        f"/api/workspaces/{ws_id}/files/write",
+        json={
+            "path": "app.py",
+            "content": (
+                "from http.server import BaseHTTPRequestHandler, HTTPServer\n"
+                "import os\n\n"
+                "class H(BaseHTTPRequestHandler):\n"
+                "    def do_GET(self):\n"
+                "        self.send_response(200)\n"
+                "        self.send_header('Content-Type', 'text/html')\n"
+                "        self.end_headers()\n"
+                "        self.wfile.write(b'<h1>Hello from ws-proj-python</h1>')\n\n"
+                "HTTPServer(('127.0.0.1', int(os.environ.get('PORT', '8000'))), H).serve_forever()\n"
+            ),
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert write_app.status_code == 200
+
     run_resp = test_client.post(
         f"/api/workspaces/{ws_id}/run",
         headers={"Authorization": f"Bearer {token}"},

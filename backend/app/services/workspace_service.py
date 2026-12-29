@@ -64,9 +64,14 @@ def resolve_safe_path(workspace_dir: Path, rel_path: str) -> Path:
 
 def _find_free_port(start_port: int = 8001, end_port: int = 8050) -> int:
     for port in range(start_port, end_port + 1):
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.05):
+                continue
+        except OSError:
+            pass
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
             try:
-                sock.bind(("0.0.0.0", port))
+                sock.bind(("127.0.0.1", port))
                 return port
             except OSError:
                 continue
@@ -222,20 +227,27 @@ class WorkspaceManager:
         root = workspace_dir.resolve()
         if not root.exists():
             return []
+        ignored_dirs = {".git", "node_modules", "__pycache__", ".venv"}
         items: list[dict[str, Any]] = []
-        for entry in sorted(root.rglob("*"), key=lambda p: p.as_posix().lower()):
-            rel = entry.relative_to(root).as_posix()
-            parts = rel.split("/")
-            if ".git" in parts or "node_modules" in parts or "__pycache__" in parts:
-                continue
-            items.append(
-                {
-                    "name": entry.name,
-                    "path": rel,
-                    "type": "dir" if entry.is_dir() else "file",
-                    "size": 0 if entry.is_dir() else entry.stat().st_size,
-                }
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames[:] = sorted(
+                (d for d in dirnames if d not in ignored_dirs),
+                key=str.lower,
             )
+            current = Path(dirpath)
+            for d in dirnames:
+                entry = current / d
+                rel = entry.relative_to(root).as_posix()
+                items.append({"name": d, "path": rel, "type": "dir", "size": 0})
+            for f in sorted(filenames, key=str.lower):
+                entry = current / f
+                rel = entry.relative_to(root).as_posix()
+                try:
+                    size = entry.stat().st_size
+                except OSError:
+                    size = 0
+                items.append({"name": f, "path": rel, "type": "file", "size": size})
+        items.sort(key=lambda item: item["path"].lower())
         return items
 
     def search_files(
@@ -396,8 +408,14 @@ class WorkspaceManager:
         if os.name != "nt":
             popen_kwargs["start_new_session"] = True
         proc = subprocess.Popen(cmd, **popen_kwargs)
-        # Give server a brief moment to bind
-        time.sleep(0.8)
+        # Wait up to 5s for the preview server to start accepting connections
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline and proc.poll() is None:
+            try:
+                with socket.create_connection(("127.0.0.1", port), timeout=0.25):
+                    break
+            except OSError:
+                time.sleep(0.2)
         if proc.poll() is not None:
             err = proc.stderr.read() if proc.stderr else ""
             out = proc.stdout.read() if proc.stdout else ""

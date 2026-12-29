@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+﻿import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   Bot,
@@ -16,6 +16,8 @@ import {
   Users,
 } from "lucide-react";
 import { AtheonLogo } from "./AtheonLogo";
+import { createWatch, WatchInstance } from "../lib/watch";
+import { ThemeToggleButton, useTheme } from "../lib/theme";
 
 interface LandingViewProps {
   onGetStarted: (initialMode: "login" | "register") => void;
@@ -32,15 +34,15 @@ const FrameShell: React.FC<{ title?: string; badge?: React.ReactNode; children: 
       padding: 12,
       background:
         "linear-gradient(135deg, rgba(30,41,59,0.45), rgba(15,23,42,0.75))",
-      border: "1px solid #1e293b",
+      border: "1px solid var(--border)",
       marginBottom: 16,
     }}
   >
     <div
       style={{
         borderRadius: 9,
-        background: "#070b14",
-        border: "1px solid #1e293b",
+        background: "var(--bg)",
+        border: "1px solid var(--border)",
         overflow: "hidden",
         boxShadow: "0 12px 30px rgba(0,0,0,0.4)",
       }}
@@ -49,20 +51,20 @@ const FrameShell: React.FC<{ title?: string; badge?: React.ReactNode; children: 
         <div
           style={{
             padding: "8px 12px",
-            background: "#0b101b",
-            borderBottom: "1px solid #1e293b",
+            background: "var(--bg-elevated)",
+            borderBottom: "1px solid var(--border)",
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
             fontSize: 11,
-            color: "#94a3b8",
+            color: "var(--text-muted)",
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
             <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#ef4444" }} />
-            <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#f59e0b" }} />
+            <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#a1a1aa" }} />
             <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#10b981" }} />
-            {title && <span style={{ marginLeft: 6, color: "#cbd5e1", fontWeight: 600 }}>{title}</span>}
+            {title && <span style={{ marginLeft: 6, color: "var(--text)", fontWeight: 600 }}>{title}</span>}
           </div>
           {badge}
         </div>
@@ -73,27 +75,51 @@ const FrameShell: React.FC<{ title?: string; badge?: React.ReactNode; children: 
 );
 
 export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
+  const { theme } = useTheme();
   const [signupEmail, setSignupEmail] = useState("");
   const [subscribed, setSubscribed] = useState(false);
+  const deskHostRef = useRef<HTMLDivElement | null>(null);
+  const overlayRef = useRef<HTMLCanvasElement | null>(null);
+  const watchRef = useRef<WatchInstance | null>(null);
+
+  useEffect(() => {
+    const watch = createWatch({
+      layer: overlayRef.current,
+      deskHost: deskHostRef.current,
+    });
+    watchRef.current = watch;
+    return () => {
+      watch.destroy();
+      watchRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    watchRef.current?.recolor();
+  }, [theme]);
 
   return (
     <div
+      className="watch-scope"
       style={{
+        position: "relative",
         minHeight: "100vh",
-        background:
-          "radial-gradient(ellipse at top center, rgba(37, 99, 235, 0.18), transparent 55%), #070b14",
+        background: "var(--bg)",
         color: "var(--text)",
       }}
     >
+      <div ref={deskHostRef} className="desk" aria-hidden="true" />
+      <canvas ref={overlayRef} className="overlay" aria-hidden="true" />
+      <div style={{ position: "relative", zIndex: 1 }}>
       {/* Top Navbar */}
       <header
         style={{
           position: "sticky",
           top: 0,
           zIndex: 50,
-          background: "rgba(11, 16, 27, 0.88)",
+          background: theme === "light" ? "rgba(248, 250, 252, 0.88)" : "rgba(11, 13, 17, 0.88)",
           backdropFilter: "blur(10px)",
-          borderBottom: "1px solid #1e293b",
+          borderBottom: "1px solid var(--border)",
         }}
       >
         <div
@@ -108,7 +134,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
         >
           <AtheonLogo size={36} showWordmark subtitle="Cloud IDE Studio" />
 
-          <nav style={{ display: "flex", alignItems: "center", gap: 22, fontSize: 13, color: "#cbd5e1" }}>
+          <nav style={{ display: "flex", alignItems: "center", gap: 22, fontSize: 13, color: "var(--text)" }}>
             <a href="#platform" style={{ color: "inherit", textDecoration: "none" }}>
               Platform
             </a>
@@ -118,6 +144,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
           </nav>
 
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <ThemeToggleButton />
             <button className="btn" onClick={() => onGetStarted("login")}>
               Sign In
             </button>
@@ -177,7 +204,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
           </span>
         </h1>
 
-        <p style={{ margin: "0 auto 28px", maxWidth: 660, fontSize: 16, lineHeight: 1.6, color: "#94a3b8" }}>
+        <p style={{ margin: "0 auto 28px", maxWidth: 660, fontSize: 16, lineHeight: 1.6, color: "var(--text-muted)" }}>
           ORCUS combines a VS Code-style Monaco editor, integrated sandbox terminal, native Git &amp;
           Pull Requests, BYOK AI diff proposals, and isolated cloud previews in one workspace.
         </p>
@@ -197,7 +224,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
           </button>
           <button
             className="btn"
-            style={{ padding: "11px 22px", fontSize: 14, background: "#0b101b" }}
+            style={{ padding: "11px 22px", fontSize: 14, background: "var(--bg-elevated)" }}
             onClick={() => onGetStarted("login")}
           >
             Sign in to Studio
@@ -206,12 +233,12 @@ export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
 
         {/* Hero Visual Workbench Mockup */}
         <FrameShell
-          title="ORCUS Studio — Codespace Workbench"
-          badge={<span className="badge badge-running">● running • 2 vCPU</span>}
+          title="ORCUS Studio â€” Codespace Workbench"
+          badge={<span className="badge badge-running">â— running â€¢ 2 vCPU</span>}
         >
           <div style={{ display: "grid", gridTemplateColumns: "190px 1fr 270px", textAlign: "left", gap: 12 }}>
-            <div style={{ borderRight: "1px solid #1e293b", paddingRight: 10, fontSize: 12, color: "#94a3b8" }}>
-              <div style={{ fontWeight: 700, color: "#e2e8f0", marginBottom: 8 }}>EXPLORER</div>
+            <div style={{ borderRight: "1px solid var(--border)", paddingRight: 10, fontSize: 12, color: "var(--text-muted)" }}>
+              <div style={{ fontWeight: 700, color: "var(--text)", marginBottom: 8 }}>EXPLORER</div>
               <div style={{ padding: "4px 8px", borderRadius: 5, background: "rgba(59,130,246,0.16)", color: "#60a5fa" }}>
                 app.py
               </div>
@@ -221,7 +248,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
             </div>
 
             <div style={{ fontFamily: "Consolas, monospace", fontSize: 12, lineHeight: 1.7 }}>
-              <div style={{ color: "#64748b" }}># Multi-language execution &amp; auto-save</div>
+              <div style={{ color: "var(--dim)" }}># Multi-language execution &amp; auto-save</div>
               <div>
                 <span style={{ color: "#c084fc" }}>def</span>{" "}
                 <span style={{ color: "#60a5fa" }}>sum_numbers</span>(nums: list[int]) -&gt; int:
@@ -229,17 +256,17 @@ export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
               <div style={{ paddingLeft: 18 }}>
                 <span style={{ color: "#c084fc" }}>return</span> sum(nums)
               </div>
-              <div style={{ marginTop: 10, padding: 8, borderRadius: 6, background: "#0b101b", border: "1px solid #1e293b" }}>
+              <div style={{ marginTop: 10, padding: 8, borderRadius: 6, background: "var(--bg-elevated)", border: "1px solid var(--border)" }}>
                 <span style={{ color: "#34d399" }}>$ python app.py</span>
-                <div style={{ color: "#e2e8f0" }}>Result: 150 [exit 0]</div>
+                <div style={{ color: "var(--text)" }}>Result: 150 [exit 0]</div>
               </div>
             </div>
 
-            <div style={{ borderLeft: "1px solid #1e293b", paddingLeft: 12, fontSize: 12 }}>
+            <div style={{ borderLeft: "1px solid var(--border)", paddingLeft: 12, fontSize: 12 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 700, marginBottom: 8 }}>
                 <Bot size={14} color="#60a5fa" /> ORCUS AI (Groq / Gemini)
               </div>
-              <div style={{ padding: 8, borderRadius: 6, background: "#0b101b", border: "1px solid #1e293b", color: "#cbd5e1" }}>
+              <div style={{ padding: 8, borderRadius: 6, background: "var(--bg-elevated)", border: "1px solid var(--border)", color: "var(--text)" }}>
                 Analyzed <code>app.py</code> and prepared diff proposal.
                 <div style={{ marginTop: 6, display: "flex", gap: 6 }}>
                   <span className="badge badge-running">Approve &amp; Apply</span>
@@ -256,22 +283,22 @@ export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
 
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 24 }}>
           {/* Visual Card 1: Git & Pull Requests */}
-          <div className="card" style={{ background: "#0b101b", padding: 20 }}>
+          <div className="card" style={{ background: "var(--bg-elevated)", padding: 20 }}>
             <FrameShell
               title="Add authentication layer #24"
               badge={<span className="badge badge-running">Open</span>}
             >
               <div style={{ display: "grid", gap: 8, fontSize: 12 }}>
-                <div style={{ color: "#94a3b8" }}>
-                  <code>feature-auth</code> → <code>main</code> • 3 commits
+                <div style={{ color: "var(--text-muted)" }}>
+                  <code>feature-auth</code> â†’ <code>main</code> â€¢ 3 commits
                 </div>
-                <div style={{ display: "flex", justifyContent: "space-between", padding: "6px 8px", borderRadius: 6, background: "#0b101b", border: "1px solid #1e293b" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", padding: "6px 8px", borderRadius: 6, background: "var(--bg-elevated)", border: "1px solid var(--border)" }}>
                   <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
                     <CheckCircle2 size={13} color="#34d399" /> Add JWT auth routes
                   </span>
                   <span className="badge badge-running">Ready</span>
                 </div>
-                <div style={{ display: "flex", justifyContent: "space-between", padding: "6px 8px", borderRadius: 6, background: "#0b101b", border: "1px solid #1e293b" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", padding: "6px 8px", borderRadius: 6, background: "var(--bg-elevated)", border: "1px solid var(--border)" }}>
                   <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
                     <CheckCircle2 size={13} color="#34d399" /> Update user profile schema
                   </span>
@@ -285,7 +312,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
               </div>
             </FrameShell>
             <h3 style={{ margin: "0 0 6px", fontSize: 18 }}>ORCUS Git &amp; Pull Requests</h3>
-            <p style={{ margin: "0 0 14px", fontSize: 13, color: "#94a3b8" }}>
+            <p style={{ margin: "0 0 14px", fontSize: 13, color: "var(--text-muted)" }}>
               Repository hosting, branch management, commit graphs, code review, and team collaboration.
             </p>
             <button className="btn" onClick={() => onGetStarted("register")}>
@@ -294,9 +321,9 @@ export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
           </div>
 
           {/* Visual Card 2: AI Coding Agent & Diff Review */}
-          <div className="card" style={{ background: "#0b101b", padding: 20 }}>
+          <div className="card" style={{ background: "var(--bg-elevated)", padding: 20 }}>
             <FrameShell
-              title="AI Diff Proposal — auth.py"
+              title="AI Diff Proposal â€” auth.py"
               badge={<span className="badge">BYOK: Groq / Gemini</span>}
             >
               <div style={{ fontFamily: "Consolas, monospace", fontSize: 11, display: "grid", gap: 4 }}>
@@ -317,7 +344,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
               </div>
             </FrameShell>
             <h3 style={{ margin: "0 0 6px", fontSize: 18 }}>ORCUS AI Assistant</h3>
-            <p style={{ margin: "0 0 14px", fontSize: 13, color: "#94a3b8" }}>
+            <p style={{ margin: "0 0 14px", fontSize: 13, color: "var(--text-muted)" }}>
               Context-aware AI coding agent with encrypted BYOK keys and mandatory diff approval before disk writes.
             </p>
             <button className="btn" onClick={() => onGetStarted("register")}>
@@ -333,7 +360,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
 
         {/* Row 1: 2 Columns */}
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20, marginBottom: 20 }}>
-          <div className="card" style={{ background: "#0b101b", padding: 20 }}>
+          <div className="card" style={{ background: "var(--bg-elevated)", padding: 20 }}>
             <FrameShell title="Cloud Codespace Sandbox" badge={<span className="badge badge-running">Port 8000</span>}>
               <div style={{ display: "grid", gap: 6, fontSize: 12 }}>
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -343,36 +370,36 @@ export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
                   <span className="badge">C++</span>
                   <span className="badge">Go</span>
                 </div>
-                <div style={{ padding: 8, borderRadius: 6, background: "#0b101b", border: "1px solid #1e293b", fontFamily: "Consolas, monospace", fontSize: 11 }}>
-                  <div style={{ color: "#34d399" }}>✓ Dependencies installed</div>
-                  <div style={{ color: "#60a5fa" }}>✓ Preview live: Public / Private URL</div>
+                <div style={{ padding: 8, borderRadius: 6, background: "var(--bg-elevated)", border: "1px solid var(--border)", fontFamily: "Consolas, monospace", fontSize: 11 }}>
+                  <div style={{ color: "#34d399" }}>âœ“ Dependencies installed</div>
+                  <div style={{ color: "#60a5fa" }}>âœ“ Preview live: Public / Private URL</div>
                 </div>
               </div>
             </FrameShell>
             <h3 style={{ margin: "0 0 6px", fontSize: 16, display: "flex", alignItems: "center", gap: 8 }}>
               <Cpu size={16} color="#34d399" /> Isolated Codespaces
             </h3>
-            <p style={{ margin: 0, fontSize: 13, color: "#94a3b8" }}>
+            <p style={{ margin: 0, fontSize: 13, color: "var(--text-muted)" }}>
               One dedicated workspace per repository with auto-install dependencies, resource limits, and shareable previews.
             </p>
           </div>
 
-          <div className="card" style={{ background: "#0b101b", padding: 20 }}>
+          <div className="card" style={{ background: "var(--bg-elevated)", padding: 20 }}>
             <FrameShell title="Intelligent Git & Conflict Fix" badge={<span className="badge">AI Powered</span>}>
               <div style={{ display: "grid", gap: 6, fontSize: 11 }}>
-                <div style={{ padding: "6px 8px", borderRadius: 6, background: "#0b101b", border: "1px solid #1e293b", color: "#93c5fd" }}>
+                <div style={{ padding: "6px 8px", borderRadius: 6, background: "var(--bg-elevated)", border: "1px solid var(--border)", color: "#93c5fd" }}>
                   <GitCommit size={12} style={{ verticalAlign: "middle", marginRight: 6 }} />
                   Suggested: <code>feat: implement auth and db</code>
                 </div>
                 <div style={{ padding: "6px 8px", borderRadius: 6, background: "rgba(245,158,11,0.12)", border: "1px solid #92400e", color: "#fcd34d" }}>
-                  Conflict explained in <code>app.py</code> → <strong>Apply AI Resolution</strong>
+                  Conflict explained in <code>app.py</code> â†’ <strong>Apply AI Resolution</strong>
                 </div>
               </div>
             </FrameShell>
             <h3 style={{ margin: "0 0 6px", fontSize: 16, display: "flex", alignItems: "center", gap: 8 }}>
               <GitBranch size={16} color="#60a5fa" /> Intelligent Git Operations
             </h3>
-            <p style={{ margin: 0, fontSize: 13, color: "#94a3b8" }}>
+            <p style={{ margin: 0, fontSize: 13, color: "var(--text-muted)" }}>
               AI-generated commit messages, commit summaries, PR descriptions, and 1-click merge conflict resolution.
             </p>
           </div>
@@ -380,7 +407,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
 
         {/* Row 2: 3 Columns */}
         <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 20 }}>
-          <div className="card" style={{ background: "#0b101b", padding: 18 }}>
+          <div className="card" style={{ background: "var(--bg-elevated)", padding: 18 }}>
             <FrameShell title="AI Project Onboarding">
               <div style={{ display: "grid", gap: 6, fontSize: 11 }}>
                 <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
@@ -388,39 +415,39 @@ export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
                   <span className="badge badge-running">FastAPI</span>
                   <span className="badge badge-running">React</span>
                 </div>
-                <div style={{ padding: 6, borderRadius: 6, background: "#0b101b", border: "1px solid #1e293b", fontFamily: "Consolas, monospace", color: "#93c5fd" }}>
-                  Browser → API → Services → DB
+                <div style={{ padding: 6, borderRadius: 6, background: "var(--bg-elevated)", border: "1px solid var(--border)", fontFamily: "Consolas, monospace", color: "#93c5fd" }}>
+                  Browser â†’ API â†’ Services â†’ DB
                 </div>
               </div>
             </FrameShell>
             <h3 style={{ margin: "0 0 6px", fontSize: 15, display: "flex", alignItems: "center", gap: 6 }}>
               <Compass size={15} color="#34d399" /> Project Onboarding
             </h3>
-            <p style={{ margin: 0, fontSize: 12, color: "#94a3b8" }}>
+            <p style={{ margin: 0, fontSize: 12, color: "var(--text-muted)" }}>
               Detects stack, dependencies, Mermaid architecture, run steps, and config issues automatically.
             </p>
           </div>
 
-          <div className="card" style={{ background: "#0b101b", padding: 18 }}>
+          <div className="card" style={{ background: "var(--bg-elevated)", padding: 18 }}>
             <FrameShell title="README & PDF Previews">
               <div style={{ display: "grid", gap: 6, fontSize: 11 }}>
-                <div style={{ padding: 6, borderRadius: 6, background: "#0b101b", border: "1px solid #1e293b" }}>
-                  <strong style={{ color: "#60a5fa" }}>README.md</strong> • Rendered Markdown
+                <div style={{ padding: 6, borderRadius: 6, background: "var(--bg-elevated)", border: "1px solid var(--border)" }}>
+                  <strong style={{ color: "#60a5fa" }}>README.md</strong> â€¢ Rendered Markdown
                 </div>
-                <div style={{ padding: 6, borderRadius: 6, background: "#0b101b", border: "1px solid #1e293b" }}>
-                  <strong style={{ color: "#f87171" }}>report.pdf</strong> • Inline PDF &amp; Image Viewer
+                <div style={{ padding: 6, borderRadius: 6, background: "var(--bg-elevated)", border: "1px solid var(--border)" }}>
+                  <strong style={{ color: "#f87171" }}>report.pdf</strong> â€¢ Inline PDF &amp; Image Viewer
                 </div>
               </div>
             </FrameShell>
             <h3 style={{ margin: "0 0 6px", fontSize: 15, display: "flex", alignItems: "center", gap: 6 }}>
               <Eye size={15} color="#a78bfa" /> Rich File Previews
             </h3>
-            <p style={{ margin: 0, fontSize: 12, color: "#94a3b8" }}>
+            <p style={{ margin: 0, fontSize: 12, color: "var(--text-muted)" }}>
               Preview Markdown, PDFs, images, SVGs, HTML, and CSV tables inside the Repo Browser &amp; IDE.
             </p>
           </div>
 
-          <div className="card" style={{ background: "#0b101b", padding: 18 }}>
+          <div className="card" style={{ background: "var(--bg-elevated)", padding: 18 }}>
             <FrameShell title="Developer Community">
               <div style={{ display: "grid", gap: 6, fontSize: 11 }}>
                 <div style={{ display: "flex", gap: 3 }}>
@@ -428,15 +455,15 @@ export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
                     <span key={idx} style={{ width: 12, height: 12, borderRadius: 2, background: c }} />
                   ))}
                 </div>
-                <div style={{ color: "#cbd5e1" }}>
-                  Followers • Friends • Allow Contribute
+                <div style={{ color: "var(--text)" }}>
+                  Followers â€¢ Friends â€¢ Allow Contribute
                 </div>
               </div>
             </FrameShell>
             <h3 style={{ margin: "0 0 6px", fontSize: 15, display: "flex", alignItems: "center", gap: 6 }}>
               <Users size={15} color="#60a5fa" /> Profiles &amp; Friends
             </h3>
-            <p style={{ margin: 0, fontSize: 12, color: "#94a3b8" }}>
+            <p style={{ margin: 0, fontSize: 12, color: "var(--text-muted)" }}>
               Follow developers, send friend requests, view contribution heatmaps, and grant project access.
             </p>
           </div>
@@ -450,13 +477,13 @@ export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
             display: "grid",
             gridTemplateColumns: "1fr 1fr",
             borderRadius: 12,
-            border: "1px solid #1e293b",
-            background: "#0b101b",
+            border: "1px solid var(--border)",
+            background: "var(--bg-elevated)",
             overflow: "hidden",
           }}
         >
-          <div style={{ padding: 32, borderRight: "1px solid #1e293b", display: "grid", gap: 18, alignContent: "space-between" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11, fontWeight: 700, letterSpacing: 1, color: "#94a3b8" }}>
+          <div style={{ padding: 32, borderRight: "1px solid var(--border)", display: "grid", gap: 18, alignContent: "space-between" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11, fontWeight: 700, letterSpacing: 1, color: "var(--text-muted)" }}>
               BUILT WITH ORCUS
               <span style={{ width: 8, height: 8, background: "#10b981", display: "inline-block" }} />
             </div>
@@ -468,7 +495,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
           </div>
 
           <div style={{ padding: 32, display: "grid", gap: 20, alignContent: "space-between" }}>
-            <p style={{ margin: 0, fontSize: 14, lineHeight: 1.6, color: "#94a3b8" }}>
+            <p style={{ margin: 0, fontSize: 14, lineHeight: 1.6, color: "var(--text-muted)" }}>
               Every project adds something new to the community. Explore what developers are
               building across ORCUS, then create an account and contribute your own.
             </p>
@@ -482,8 +509,8 @@ export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
                 gap: 8,
                 padding: 5,
                 borderRadius: 8,
-                background: "#070b14",
-                border: "1px solid #1e293b",
+                background: "var(--bg)",
+                border: "1px solid var(--border)",
               }}
             >
               <input
@@ -507,7 +534,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
       </section>
 
       {/* Main Footer */}
-      <footer style={{ borderTop: "2px solid #10b981", background: "#0b101b" }}>
+      <footer style={{ borderTop: "2px solid #10b981", background: "var(--bg-elevated)" }}>
         <div style={{ maxWidth: 1140, margin: "0 auto", padding: "48px 24px 36px" }}>
           {/* Newsletter Row */}
           <div style={{ marginBottom: 40, maxWidth: 360 }}>
@@ -515,11 +542,11 @@ export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
               <AtheonLogo size={34} showWordmark />
             </div>
 
-            <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11, fontWeight: 700, letterSpacing: 1, color: "#e2e8f0", marginBottom: 8 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11, fontWeight: 700, letterSpacing: 1, color: "var(--text)", marginBottom: 8 }}>
               <span style={{ width: 8, height: 8, background: "#10b981", display: "inline-block" }} />
               THE DEVELOPER NEWSLETTER
             </div>
-            <p style={{ margin: "0 0 14px", fontSize: 13, color: "#94a3b8", lineHeight: 1.5 }}>
+            <p style={{ margin: "0 0 14px", fontSize: 13, color: "var(--text-muted)", lineHeight: 1.5 }}>
               Get tips, technical guides, and best practices. Twice a month. Right in your inbox.
             </p>
             <button
@@ -527,7 +554,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
               className="btn btn-success"
               onClick={() => setSubscribed(true)}
             >
-              {subscribed ? "Subscribed ✓" : "Subscribe"}
+              {subscribed ? "Subscribed âœ“" : "Subscribe"}
             </button>
           </div>
 
@@ -538,7 +565,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
               gridTemplateColumns: "repeat(4, 1fr)",
               gap: 24,
               paddingTop: 28,
-              borderTop: "1px solid #1e293b",
+              borderTop: "1px solid var(--border)",
               fontSize: 13,
             }}
           >
@@ -588,7 +615,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
               },
             ].map((col) => (
               <div key={col.heading} style={{ display: "grid", gap: 10, alignContent: "start" }}>
-                <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: 0.8, color: "#64748b" }}>
+                <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: 0.8, color: "var(--dim)" }}>
                   {col.heading}
                 </div>
                 {col.links.map((label) => (
@@ -606,7 +633,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
                       border: "none",
                       padding: 0,
                       textAlign: "left",
-                      color: "#cbd5e1",
+                      color: "var(--text)",
                       fontSize: 13,
                     }}
                   >
@@ -619,7 +646,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
         </div>
 
         {/* Bottom Legal & Locale Strip */}
-        <div style={{ borderTop: "1px solid #1e293b", background: "#070b14" }}>
+        <div style={{ borderTop: "1px solid var(--border)", background: "var(--bg)" }}>
           <div
             style={{
               maxWidth: 1140,
@@ -631,11 +658,11 @@ export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
               flexWrap: "wrap",
               gap: 12,
               fontSize: 11,
-              color: "#64748b",
+              color: "var(--dim)",
             }}
           >
             <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-              <span>© 2026 ORCUS STUDIO</span>
+              <span>Â© 2026 ORCUS STUDIO</span>
               <span>TERMS</span>
               <span>PRIVACY</span>
               <span>SECURITY</span>
@@ -643,13 +670,14 @@ export const LandingView: React.FC<LandingViewProps> = ({ onGetStarted }) => {
             </div>
             <div
               className="badge"
-              style={{ background: "#0b101b", borderColor: "#1e293b", color: "#cbd5e1", padding: "4px 10px" }}
+              style={{ background: "var(--bg-elevated)", borderColor: "var(--border)", color: "var(--text)", padding: "4px 10px" }}
             >
               <Globe size={12} /> English
             </div>
           </div>
         </div>
       </footer>
+      </div>
     </div>
   );
 };

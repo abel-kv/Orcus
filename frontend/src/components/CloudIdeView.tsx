@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   Bot,
   Check,
+  ChevronDown,
   Compass,
   Download,
   ExternalLink,
@@ -19,6 +20,7 @@ import {
   History,
   Lock,
   Package,
+  PanelLeft,
   Play,
   RefreshCw,
   Save,
@@ -34,6 +36,7 @@ import {
   X,
 } from "lucide-react";
 import { api, getStoredToken } from "../api/client";
+import { ThemeToggleButton, useTheme } from "../lib/theme";
 import type {
   AICommitMessageResponse,
   AIConflictExplainResponse,
@@ -84,7 +87,8 @@ const LANGUAGE_OPTIONS: { id: string; label: string; ext: string; starter: strin
   { id: "plaintext", label: "Plain Text", ext: "txt", starter: '' },
 ];
 
-const THEME_OPTIONS: { id: "vs-dark" | "vs" | "hc-black"; label: string }[] = [
+const THEME_OPTIONS: { id: "orcus-quiet" | "vs-dark" | "vs" | "hc-black"; label: string }[] = [
+  { id: "orcus-quiet", label: "ORCUS Quiet" },
   { id: "vs-dark", label: "Dark+ (VS Code)" },
   { id: "vs", label: "Light+" },
   { id: "hc-black", label: "High Contrast" },
@@ -130,8 +134,8 @@ function renderMarkdownNodes(md: string): React.ReactNode {
           <pre
             key={`code-${i}`}
             style={{
-              background: "#070b14",
-              border: "1px solid #1e293b",
+              background: "var(--bg)",
+              border: "1px solid var(--border)",
               borderRadius: 6,
               padding: 12,
               overflowX: "auto",
@@ -157,13 +161,13 @@ function renderMarkdownNodes(md: string): React.ReactNode {
       blocks.push(<h3 key={i} style={{ margin: "12px 0 6px", fontSize: 15 }}>{line.slice(4)}</h3>);
     } else if (line.startsWith("## ")) {
       blocks.push(
-        <h2 key={i} style={{ margin: "16px 0 8px", fontSize: 18, borderBottom: "1px solid #2b2b2b", paddingBottom: 4 }}>
+        <h2 key={i} style={{ margin: "16px 0 8px", fontSize: 18, borderBottom: "1px solid var(--border)", paddingBottom: 4 }}>
           {line.slice(3)}
         </h2>
       );
     } else if (line.startsWith("# ")) {
       blocks.push(
-        <h1 key={i} style={{ margin: "14px 0 10px", fontSize: 22, borderBottom: "1px solid #2b2b2b", paddingBottom: 6 }}>
+        <h1 key={i} style={{ margin: "14px 0 10px", fontSize: 22, borderBottom: "1px solid var(--border)", paddingBottom: 6 }}>
           {line.slice(2)}
         </h1>
       );
@@ -175,7 +179,7 @@ function renderMarkdownNodes(md: string): React.ReactNode {
             margin: "6px 0",
             padding: "4px 12px",
             borderLeft: "3px solid #3b82f6",
-            color: "#94a3b8",
+            color: "var(--text-muted)",
           }}
         >
           {line.slice(2)}
@@ -184,11 +188,11 @@ function renderMarkdownNodes(md: string): React.ReactNode {
     } else if (line.startsWith("- ") || line.startsWith("* ")) {
       blocks.push(
         <div key={i} style={{ paddingLeft: 14, margin: "3px 0", fontSize: 13 }}>
-          • {line.slice(2)}
+          Ã¢â‚¬Â¢ {line.slice(2)}
         </div>
       );
     } else if (line.trim() === "---") {
-      blocks.push(<hr key={i} style={{ border: "none", borderTop: "1px solid #2b2b2b", margin: "12px 0" }} />);
+      blocks.push(<hr key={i} style={{ border: "none", borderTop: "1px solid var(--border)", margin: "12px 0" }} />);
     } else if (!line.trim()) {
       blocks.push(<div key={i} style={{ height: 6 }} />);
     } else {
@@ -208,6 +212,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
   repo,
   onBack,
 }) => {
+  const { theme } = useTheme();
   const [ws, setWs] = useState<Workspace>(initialWorkspace);
   const [files, setFiles] = useState<WorkspaceFileEntry[]>([]);
   const [openTabs, setOpenTabs] = useState<string[]>([]);
@@ -215,12 +220,21 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
   const [editorContent, setEditorContent] = useState<string>("");
   const [dirty, setDirty] = useState(false);
   const [autoSave, setAutoSave] = useState(true);
-  const [editorTheme, setEditorTheme] = useState<"vs-dark" | "vs" | "hc-black">("vs-dark");
+  const [editorTheme, setEditorTheme] = useState<"orcus-quiet" | "vs-dark" | "vs" | "hc-black">(
+    theme === "light" ? "vs" : "orcus-quiet"
+  );
+
+  useEffect(() => {
+    setEditorTheme(theme === "light" ? "vs" : "orcus-quiet");
+  }, [theme]);
   const [editorMode, setEditorMode] = useState<"code" | "preview">("code");
   const [newFilePath, setNewFilePath] = useState("");
   const [leftTab, setLeftTab] = useState<"files" | "search" | "git" | "onboard" | "settings">("files");
   const [bottomTab, setBottomTab] = useState<"terminal" | "ports" | "run-project">("terminal");
-  const [chatOpen, setChatOpen] = useState(true);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [terminalOpen, setTerminalOpen] = useState(true);
+  const [explorerOpen, setExplorerOpen] = useState(true);
+  const [runMenuOpen, setRunMenuOpen] = useState(false);
 
   // Search state
   const [searchQuery, setSearchQuery] = useState("");
@@ -297,33 +311,37 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
 
   async function refreshFilesAndGit() {
     try {
-      const [fileList, status, diff, branchList, commitList, conflictList] = await Promise.all([
-        api.listWorkspaceFiles(ws.id),
+      const filesPromise = api.listWorkspaceFiles(ws.id).then(async (fileList) => {
+        setFiles(fileList);
+        if (!activeFile) {
+          const preferred =
+            fileList.find((f) => f.type === "file" && (f.path === "app.py" || f.path === "index.js" || f.path === "index.html" || f.path === "README.md")) ??
+            fileList.find((f) => f.type === "file");
+          if (preferred) {
+            await openFile(preferred.path);
+          }
+        }
+      });
+
+      const gitPromise = Promise.all([
         api.gitStatus(ws.id),
         api.gitDiff(ws.id),
         api.gitBranches(ws.id),
         api.gitCommits(ws.id),
         api.gitConflicts(ws.id),
-      ]);
-      setFiles(fileList);
-      setGitStatus(status);
-      setGitDiffText([diff.staged_diff, diff.diff].filter(Boolean).join("\n"));
-      setBranches(branchList);
-      setCommits(commitList);
-      setConflicts(conflictList);
+      ]).then(([status, diff, branchList, commitList, conflictList]) => {
+        setGitStatus(status);
+        setGitDiffText([diff.staged_diff, diff.diff].filter(Boolean).join("\n"));
+        setBranches(branchList);
+        setCommits(commitList);
+        setConflicts(conflictList);
+      });
 
       if (repo?.id) {
         api.listPullRequests(repo.id).then(setPullRequests).catch(() => {});
       }
 
-      if (!activeFile) {
-        const preferred =
-          fileList.find((f) => f.type === "file" && (f.path === "app.py" || f.path === "index.js" || f.path === "index.html" || f.path === "README.md")) ??
-          fileList.find((f) => f.type === "file");
-        if (preferred) {
-          await openFile(preferred.path);
-        }
-      }
+      await Promise.all([filesPromise, gitPromise]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load workspace");
     }
@@ -673,7 +691,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
       setNotice(
         res.running
           ? `Project running (${res.services.filter((s) => s.status === "running").length}/${res.services.length} services active)`
-          : "Project started — check service logs below"
+          : "Project started Ã¢â‚¬â€ check service logs below"
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to launch project");
@@ -747,7 +765,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
         setActiveProposal(res.proposal);
       }
       setNotice(
-        `AI response via ${res.provider}/${res.model} (${res.credential_source}) • ${res.input_tokens + res.output_tokens} tokens`
+        `AI response via ${res.provider}/${res.model} (${res.credential_source}) Ã¢â‚¬Â¢ ${res.input_tokens + res.output_tokens} tokens`
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "AI request failed");
@@ -796,7 +814,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
       const res = await api.aiCommitMessage(ws.id, selectedProviderId || null);
       setCommitMsg(res.commit_message);
       setAiCommitInfo(res);
-      setNotice("AI generated commit message — review and click Commit to approve");
+      setNotice("AI generated commit message Ã¢â‚¬â€ review and click Commit to approve");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to generate commit message");
     } finally {
@@ -884,142 +902,362 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
         flexDirection: "column",
         height: "100vh",
         overflow: "hidden",
-        background: "#1e1e1e",
-        color: "#cccccc",
+        background: "var(--bg)",
+        color: "var(--text)",
       }}
     >
-      {/* VS Code Top Title Bar */}
-      <div
+      {/* Quiet Focus Single-Row Top Bar */}
+      <header
         style={{
-          height: 36,
+          height: 44,
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
-          padding: "0 12px",
-          background: "#181818",
-          borderBottom: "1px solid #2b2b2b",
+          padding: "0 14px",
+          background: "var(--bg-elevated)",
+          borderBottom: "1px solid var(--border)",
           fontSize: 12,
+          flexShrink: 0,
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
           <button
-            className="btn"
-            style={{ padding: "3px 8px", fontSize: 12, background: "#252526", borderColor: "#3c3c3c" }}
+            type="button"
             onClick={onBack}
+            style={{
+              height: 28,
+              padding: "0 8px",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              borderRadius: 6,
+              border: "none",
+              background: "transparent",
+              color: "var(--text-muted)",
+              fontSize: 12,
+            }}
           >
             <ArrowLeft size={13} /> Repositories
           </button>
-          <span style={{ color: "#e5e7eb", fontWeight: 600 }}>
-            {repo?.name ?? "Workspace"} [Codespaces: {ws.preview_subdomain}]
+          <span style={{ width: 1, height: 16, background: "var(--border)" }} aria-hidden="true" />
+          <span style={{ color: "var(--text)", fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            {repo?.name ?? "Workspace"}
+          </span>
+          <span style={{ fontFamily: "monospace", fontSize: 11, color: "var(--dim)" }}>
+            ORCUS Ã‚Â· {ws.preview_subdomain}
           </span>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
+          {dirty && (
+            <button
+              type="button"
+              onClick={() => void saveCurrentFile()}
+              style={{
+                height: 28,
+                padding: "0 8px",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 5,
+                borderRadius: 6,
+                border: "none",
+                background: "rgba(30, 41, 59, 0.8)",
+                color: "var(--text)",
+                fontSize: 12,
+              }}
+            >
+              <Save size={13} /> Save *
+            </button>
+          )}
           <button
-            className="btn"
-            style={{ padding: "3px 8px", fontSize: 11, background: autoSave ? "#094771" : "#252526", borderColor: "#3c3c3c" }}
-            onClick={() => setAutoSave((v) => !v)}
-            title="Toggle automatic workspace saving"
+            type="button"
+            style={{
+              height: 28,
+              width: 28,
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              borderRadius: 6,
+              border: "none",
+              background: explorerOpen ? "rgba(30, 41, 59, 0.8)" : "transparent",
+              color: explorerOpen ? "var(--text)" : "var(--text-muted)",
+            }}
+            onClick={() => setExplorerOpen((v) => !v)}
+            title="Toggle Explorer"
+            aria-label="Toggle Explorer"
           >
-            Auto-Save: {autoSave ? "ON" : "OFF"}
+            <PanelLeft size={14} />
           </button>
           <button
-            className="btn"
-            style={{ padding: "3px 10px", fontSize: 12, background: "#252526", borderColor: "#3c3c3c" }}
-            onClick={() => void saveCurrentFile()}
-            disabled={!activeFile || !dirty}
-          >
-            <Save size={13} /> {dirty ? "Save *" : "Saved"}
-          </button>
-          <button
-            className="btn"
-            style={{ padding: "3px 8px", fontSize: 12, background: "#252526", borderColor: "#3c3c3c" }}
+            type="button"
+            style={{
+              height: 28,
+              padding: "0 8px",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              borderRadius: 6,
+              border: "none",
+              background: "transparent",
+              color: "var(--text-muted)",
+              fontSize: 12,
+            }}
             onClick={() => void handleInstallDeps()}
             disabled={installingDeps}
             title="Install requirements.txt or package.json dependencies"
           >
-            <Package size={13} /> {installingDeps ? "Installing..." : "Install Deps"}
-          </button>
-          <button
-            className="btn btn-primary"
-            style={{ padding: "3px 10px", fontSize: 12 }}
-            onClick={() => void handleRunActiveFile()}
-            disabled={!activeFile || runningFile}
-            title="Save and execute the active editor file in the sandbox terminal"
-          >
-            <Play size={13} /> {runningFile ? "Running..." : "Run File"}
-          </button>
-          <button
-            className="btn"
-            style={{
-              padding: "3px 10px",
-              fontSize: 12,
-              background: "linear-gradient(135deg, #2563eb, #7c3aed)",
-              borderColor: "#6366f1",
-              color: "#ffffff",
-            }}
-            onClick={() => void handleAnalyzeProjectRun()}
-            disabled={runPlanLoading || projectLaunching}
-            title="Analyze and run the entire project as a working system with AI"
-          >
-            <Sparkles size={13} /> {runPlanLoading ? "Analyzing..." : projectLaunching ? "Launching..." : "Run Project (AI)"}
+            <Package size={14} /> {installingDeps ? "Installing..." : "Install"}
           </button>
           {previewUrl ? (
             <>
               <button
-                className="btn btn-danger"
-                style={{ padding: "3px 10px", fontSize: 12 }}
+                type="button"
+                style={{
+                  height: 28,
+                  padding: "0 8px",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                  borderRadius: 6,
+                  border: "none",
+                  background: "rgba(30, 41, 59, 0.8)",
+                  color: "#fca5a5",
+                  fontSize: 12,
+                }}
                 onClick={() => void handleStopApp()}
               >
-                <Square size={12} /> Stop Port
+                <Square size={12} /> Stop
               </button>
               <a
-                className="btn"
                 href={tokenizedPreviewUrl ?? "#"}
                 target="_blank"
                 rel="noreferrer"
-                style={{ textDecoration: "none", padding: "3px 10px", fontSize: 12 }}
+                style={{
+                  height: 28,
+                  padding: "0 8px",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                  borderRadius: 6,
+                  textDecoration: "none",
+                  color: "var(--text)",
+                  fontSize: 12,
+                }}
               >
-                <ExternalLink size={12} /> Open Preview
+                <ExternalLink size={12} /> Preview
               </a>
             </>
           ) : (
             <button
-              className="btn btn-success"
-              style={{ padding: "3px 10px", fontSize: 12 }}
+              type="button"
+              style={{
+                height: 28,
+                padding: "0 8px",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                borderRadius: 6,
+                border: "none",
+                background: "transparent",
+                color: "var(--text-muted)",
+                fontSize: 12,
+              }}
               onClick={() => void handleRunApp()}
             >
-              <Globe size={12} /> Forward Port
+              <Globe size={14} /> Ports
             </button>
           )}
           <button
-            className="btn"
+            type="button"
             style={{
-              padding: "3px 8px",
-              fontSize: 12,
-              background: leftTab === "onboard" ? "#094771" : "#252526",
-              borderColor: "#3c3c3c",
+              height: 28,
+              width: 28,
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              borderRadius: 6,
+              border: "none",
+              background: terminalOpen ? "rgba(30, 41, 59, 0.8)" : "transparent",
+              color: terminalOpen ? "var(--text)" : "var(--text-muted)",
             }}
-            onClick={() => void handleRunOnboarding()}
-            title="AI-powered project onboarding & architecture analysis"
+            onClick={() => setTerminalOpen((v) => !v)}
+            title="Toggle Terminal"
+            aria-label="Toggle Terminal"
           >
-            <Compass size={13} /> Onboard
+            <TerminalIcon size={14} />
           </button>
           <button
-            className="btn"
+            type="button"
             style={{
-              padding: "3px 8px",
+              height: 28,
+              padding: "0 8px",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              borderRadius: 6,
+              border: "none",
+              background: chatOpen ? "var(--bg-panel)" : "transparent",
+              color: chatOpen ? "var(--text)" : "var(--text-muted)",
               fontSize: 12,
-              background: chatOpen ? "#094771" : "#252526",
-              borderColor: "#3c3c3c",
             }}
             onClick={() => setChatOpen((v) => !v)}
             title="Toggle AI Chat Panel"
           >
-            <Bot size={13} /> Chat
+            <Bot size={14} /> Chat
           </button>
+
+          <ThemeToggleButton compact />
+
+          <span style={{ width: 1, height: 16, background: "var(--border)", margin: "0 2px" }} aria-hidden="true" />
+
+          {/* Single high-contrast White/Black Run Split Button */}
+          <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
+            <button
+              type="button"
+              onClick={() => void handleRunActiveFile()}
+              disabled={!activeFile || runningFile}
+              title="Save and execute the active editor file in the sandbox terminal"
+              style={{
+                height: 28,
+                padding: "0 11px",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                borderRadius: "6px 0 0 6px",
+                border: "none",
+                background: "var(--text)",
+                color: "var(--bg)",
+                fontSize: 12,
+                fontWeight: 600,
+              }}
+            >
+              <Play size={12} />
+              <span>{runningFile ? "Running..." : "Run"}</span>
+            </button>
+            <button
+              type="button"
+              aria-label="More run options"
+              onClick={() => setRunMenuOpen((v) => !v)}
+              style={{
+                height: 28,
+                width: 24,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                borderRadius: "0 6px 6px 0",
+                border: "none",
+                borderLeft: "1px solid #d4d4d8",
+                background: "var(--text)",
+                color: "var(--bg)",
+              }}
+            >
+              <ChevronDown size={12} />
+            </button>
+
+            {runMenuOpen && (
+              <div
+                style={{
+                  position: "absolute",
+                  right: 0,
+                  top: 34,
+                  zIndex: 40,
+                  width: 196,
+                  borderRadius: 8,
+                  border: "1px solid var(--border)",
+                  background: "var(--bg-panel)",
+                  padding: 4,
+                  boxShadow: "0 16px 40px rgba(0, 0, 0, 0.75)",
+                  display: "grid",
+                  gap: 2,
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRunMenuOpen(false);
+                    void handleRunActiveFile();
+                  }}
+                  style={{
+                    width: "100%",
+                    padding: "6px 10px",
+                    borderRadius: 6,
+                    border: "none",
+                    background: "transparent",
+                    color: "#e4e4e7",
+                    fontSize: 12,
+                    textAlign: "left",
+                  }}
+                >
+                  Run active file
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRunMenuOpen(false);
+                    void handleAnalyzeProjectRun();
+                  }}
+                  style={{
+                    width: "100%",
+                    padding: "6px 10px",
+                    borderRadius: 6,
+                    border: "none",
+                    background: "transparent",
+                    color: "var(--text)",
+                    fontSize: 12,
+                    fontWeight: 600,
+                    textAlign: "left",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6,
+                  }}
+                >
+                  <Sparkles size={12} />
+                  <span>{runPlanLoading ? "Analyzing..." : projectLaunching ? "Launching..." : "Run Project (AI)"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRunMenuOpen(false);
+                    void handleInstallDeps();
+                  }}
+                  style={{
+                    width: "100%",
+                    padding: "6px 10px",
+                    borderRadius: 6,
+                    border: "none",
+                    background: "transparent",
+                    color: "#e4e4e7",
+                    fontSize: 12,
+                    textAlign: "left",
+                  }}
+                >
+                  Install dependencies
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRunMenuOpen(false);
+                    setExplorerOpen(true);
+                    void handleRunOnboarding();
+                  }}
+                  style={{
+                    width: "100%",
+                    padding: "6px 10px",
+                    borderRadius: 6,
+                    border: "none",
+                    background: "transparent",
+                    color: "#a1a1aa",
+                    fontSize: 12,
+                    textAlign: "left",
+                  }}
+                >
+                  Project onboarding
+                </button>
+              </div>
+            )}
+          </div>
         </div>
-      </div>
+      </header>
 
       {(error || notice) && (
         <div
@@ -1027,7 +1265,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
             padding: "5px 14px",
             fontSize: 12,
             background: error ? "#5a1d1d" : "#0e2942",
-            borderBottom: "1px solid #2b2b2b",
+            borderBottom: "1px solid var(--border)",
             color: error ? "#f48771" : "#75beff",
             display: "flex",
             justifyContent: "space-between",
@@ -1054,14 +1292,20 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
           flex: 1,
           minHeight: 0,
           display: "grid",
-          gridTemplateColumns: chatOpen ? "48px 265px 1fr 340px" : "48px 265px 1fr",
+          gridTemplateColumns: explorerOpen
+            ? chatOpen
+              ? "48px 265px 1fr 340px"
+              : "48px 265px 1fr"
+            : chatOpen
+              ? "48px 0px 1fr 340px"
+              : "48px 0px 1fr",
         }}
       >
         {/* 1. Far-Left Activity Bar */}
         <div
           style={{
-            background: "#181818",
-            borderRight: "1px solid #2b2b2b",
+            background: "var(--bg-elevated)",
+            borderRight: "1px solid rgba(30, 41, 59, 0.8)",
             display: "flex",
             flexDirection: "column",
             alignItems: "center",
@@ -1079,7 +1323,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
               background: "transparent",
               border: "none",
               borderLeft: leftTab === "files" ? "2px solid #0078d4" : "2px solid transparent",
-              color: leftTab === "files" ? "#ffffff" : "#858585",
+              color: leftTab === "files" ? "var(--text)" : "var(--dim)",
               display: "grid",
               placeItems: "center",
             }}
@@ -1096,7 +1340,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
               background: "transparent",
               border: "none",
               borderLeft: leftTab === "search" ? "2px solid #0078d4" : "2px solid transparent",
-              color: leftTab === "search" ? "#ffffff" : "#858585",
+              color: leftTab === "search" ? "var(--text)" : "var(--dim)",
               display: "grid",
               placeItems: "center",
             }}
@@ -1114,7 +1358,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
               background: "transparent",
               border: "none",
               borderLeft: leftTab === "git" ? "2px solid #0078d4" : "2px solid transparent",
-              color: leftTab === "git" ? "#ffffff" : "#858585",
+              color: leftTab === "git" ? "var(--text)" : "var(--dim)",
               display: "grid",
               placeItems: "center",
             }}
@@ -1148,7 +1392,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
               background: "transparent",
               border: "none",
               borderLeft: leftTab === "onboard" ? "2px solid #0078d4" : "2px solid transparent",
-              color: leftTab === "onboard" ? "#ffffff" : "#858585",
+              color: leftTab === "onboard" ? "var(--text)" : "var(--dim)",
               display: "grid",
               placeItems: "center",
             }}
@@ -1165,7 +1409,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
               background: "transparent",
               border: "none",
               borderLeft: leftTab === "settings" ? "2px solid #0078d4" : "2px solid transparent",
-              color: leftTab === "settings" ? "#ffffff" : "#858585",
+              color: leftTab === "settings" ? "var(--text)" : "var(--dim)",
               display: "grid",
               placeItems: "center",
             }}
@@ -1182,7 +1426,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
               background: "transparent",
               border: "none",
               borderLeft: "2px solid transparent",
-              color: bottomTab === "terminal" ? "#ffffff" : "#858585",
+              color: bottomTab === "terminal" ? "var(--text)" : "var(--dim)",
               display: "grid",
               placeItems: "center",
             }}
@@ -1199,7 +1443,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
               background: "transparent",
               border: "none",
               borderLeft: "2px solid transparent",
-              color: bottomTab === "ports" ? "#ffffff" : "#858585",
+              color: bottomTab === "ports" ? "var(--text)" : "var(--dim)",
               display: "grid",
               placeItems: "center",
             }}
@@ -1222,7 +1466,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
               background: "transparent",
               border: "none",
               borderLeft: "2px solid transparent",
-              color: bottomTab === "run-project" ? "#a78bfa" : "#858585",
+              color: bottomTab === "run-project" ? "#a78bfa" : "var(--dim)",
               display: "grid",
               placeItems: "center",
             }}
@@ -1234,8 +1478,8 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
         {/* 2. Primary Side Bar */}
         <div
           style={{
-            borderRight: "1px solid #2b2b2b",
-            background: "#181818",
+            borderRight: "1px solid var(--border)",
+            background: "var(--bg-elevated)",
             display: "flex",
             flexDirection: "column",
             minHeight: 0,
@@ -1248,7 +1492,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
               fontWeight: 600,
               letterSpacing: 0.8,
               color: "#bbbbbb",
-              borderBottom: "1px solid #2b2b2b",
+              borderBottom: "1px solid var(--border)",
               display: "flex",
               justifyContent: "space-between",
               alignItems: "center",
@@ -1282,7 +1526,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                   fontSize: 11,
                   fontWeight: 700,
                   textTransform: "uppercase",
-                  color: "#cccccc",
+                  color: "var(--text)",
                   padding: "4px 4px 2px",
                 }}
               >
@@ -1295,8 +1539,8 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                   style={{
                     padding: "4px 8px",
                     fontSize: 12,
-                    background: "#252526",
-                    borderColor: "#3c3c3c",
+                    background: "var(--bg-panel)",
+                    borderColor: "var(--border)",
                   }}
                   placeholder="new_file.py / Main.java"
                   value={newFilePath}
@@ -1306,7 +1550,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                   className="btn"
                   type="submit"
                   title="Create file"
-                  style={{ padding: "4px 8px", background: "#252526", borderColor: "#3c3c3c" }}
+                  style={{ padding: "4px 8px", background: "var(--bg-panel)", borderColor: "var(--border)" }}
                 >
                   <FilePlus size={13} />
                 </button>
@@ -1342,7 +1586,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                         background: "none",
                         border: "none",
                         fontSize: 12,
-                        color: activeFile === file.path ? "#ffffff" : "#cccccc",
+                        color: activeFile === file.path ? "var(--text)" : "var(--text)",
                         overflow: "hidden",
                         textOverflow: "ellipsis",
                         whiteSpace: "nowrap",
@@ -1355,7 +1599,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                       onClick={() =>
                         void api.deleteWorkspaceFile(ws.id, file.path).then(refreshFilesAndGit)
                       }
-                      style={{ background: "none", border: "none", color: "#858585", padding: 2 }}
+                      style={{ background: "none", border: "none", color: "var(--dim)", padding: 2 }}
                       title="Delete file"
                     >
                       <Trash2 size={12} />
@@ -1370,7 +1614,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
               <form onSubmit={handleSearch} style={{ display: "flex", gap: 4 }}>
                 <input
                   className="input"
-                  style={{ padding: "5px 8px", fontSize: 12, background: "#252526", borderColor: "#3c3c3c" }}
+                  style={{ padding: "5px 8px", fontSize: 12, background: "var(--bg-panel)", borderColor: "var(--border)" }}
                   placeholder="Search text in files..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
@@ -1379,7 +1623,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                   {searching ? "..." : "Find"}
                 </button>
               </form>
-              <div style={{ fontSize: 11, color: "#969696" }}>
+              <div style={{ fontSize: 11, color: "var(--text-muted)" }}>
                 {searchResults.length} result{searchResults.length === 1 ? "" : "s"}
               </div>
               {searchResults.map((m, idx) => (
@@ -1391,8 +1635,8 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                     textAlign: "left",
                     padding: 6,
                     borderRadius: 4,
-                    background: "#252526",
-                    border: "1px solid #3c3c3c",
+                    background: "var(--bg-panel)",
+                    border: "1px solid var(--border)",
                     display: "grid",
                     gap: 2,
                   }}
@@ -1403,7 +1647,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                   <span
                     style={{
                       fontSize: 11,
-                      color: "#cccccc",
+                      color: "var(--text)",
                       overflow: "hidden",
                       textOverflow: "ellipsis",
                       whiteSpace: "nowrap",
@@ -1423,7 +1667,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                 <div style={{ display: "flex", gap: 4 }}>
                   <select
                     className="select"
-                    style={{ flex: 1, padding: "4px 8px", fontSize: 12, background: "#252526", borderColor: "#3c3c3c" }}
+                    style={{ flex: 1, padding: "4px 8px", fontSize: 12, background: "var(--bg-panel)", borderColor: "var(--border)" }}
                     value={gitStatus?.branch ?? "main"}
                     onChange={(e) =>
                       void api.gitSwitchBranch(ws.id, e.target.value).then(refreshFilesAndGit)
@@ -1461,7 +1705,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
               <div style={{ display: "flex", gap: 4 }}>
                 <input
                   className="input"
-                  style={{ padding: "4px 8px", fontSize: 12, background: "#252526", borderColor: "#3c3c3c" }}
+                  style={{ padding: "4px 8px", fontSize: 12, background: "var(--bg-panel)", borderColor: "var(--border)" }}
                   placeholder="new-branch"
                   value={newBranch}
                   onChange={(e) => setNewBranch(e.target.value)}
@@ -1485,7 +1729,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                 <div style={{ display: "flex", gap: 4 }}>
                   <select
                     className="select"
-                    style={{ flex: 1, padding: "4px 6px", fontSize: 11, background: "#252526", borderColor: "#3c3c3c" }}
+                    style={{ flex: 1, padding: "4px 6px", fontSize: 11, background: "var(--bg-panel)", borderColor: "var(--border)" }}
                     value={mergeSourceBranch}
                     onChange={(e) => setMergeSourceBranch(e.target.value)}
                   >
@@ -1519,9 +1763,9 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
               )}
 
               {conflicts.length > 0 && (
-                <div style={{ padding: 8, borderRadius: 6, background: "#451a03", border: "1px solid #f59e0b", display: "grid", gap: 6 }}>
+                <div style={{ padding: 8, borderRadius: 6, background: "#18181b", border: "1px solid #a1a1aa", display: "grid", gap: 6 }}>
                   <div style={{ fontSize: 11, fontWeight: 600, display: "flex", alignItems: "center", gap: 4 }}>
-                    <AlertTriangle size={13} color="#fbbf24" /> Merge Conflicts ({conflicts.length})
+                    <AlertTriangle size={13} color="#d4d4d8" /> Merge Conflicts ({conflicts.length})
                   </div>
                   {conflicts.map((c) => (
                     <div key={c.path} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 11 }}>
@@ -1625,7 +1869,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                 <div style={{ display: "flex", gap: 4 }}>
                   <input
                     className="input"
-                    style={{ flex: 1, padding: "4px 8px", fontSize: 12, background: "#252526", borderColor: "#3c3c3c" }}
+                    style={{ flex: 1, padding: "4px 8px", fontSize: 12, background: "var(--bg-panel)", borderColor: "var(--border)" }}
                     placeholder="Commit message"
                     value={commitMsg}
                     onChange={(e) => setCommitMsg(e.target.value)}
@@ -1705,8 +1949,8 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                   style={{
                     padding: 8,
                     borderRadius: 6,
-                    background: "#451a03",
-                    border: "1px solid #f59e0b",
+                    background: "#18181b",
+                    border: "1px solid #a1a1aa",
                     fontSize: 12,
                   }}
                 >
@@ -1733,13 +1977,13 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
 
               {/* Pull Requests */}
               {repo?.id && (
-                <div style={{ borderTop: "1px solid #2b2b2b", paddingTop: 8, display: "grid", gap: 6 }}>
+                <div style={{ borderTop: "1px solid var(--border)", paddingTop: 8, display: "grid", gap: 6 }}>
                   <div style={{ fontSize: 11, fontWeight: 600, display: "flex", alignItems: "center", gap: 5 }}>
                     <GitPullRequest size={12} color="#75beff" /> Pull Requests ({pullRequests.length})
                   </div>
                   <input
                     className="input"
-                    style={{ padding: "4px 8px", fontSize: 11, background: "#252526", borderColor: "#3c3c3c" }}
+                    style={{ padding: "4px 8px", fontSize: 11, background: "var(--bg-panel)", borderColor: "var(--border)" }}
                     placeholder="PR title"
                     value={prTitle}
                     onChange={(e) => setPrTitle(e.target.value)}
@@ -1747,14 +1991,14 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                   <div style={{ display: "flex", gap: 4 }}>
                     <input
                       className="input"
-                      style={{ padding: "4px 6px", fontSize: 11, background: "#252526", borderColor: "#3c3c3c" }}
+                      style={{ padding: "4px 6px", fontSize: 11, background: "var(--bg-panel)", borderColor: "var(--border)" }}
                       placeholder="from branch"
                       value={prSourceBranch}
                       onChange={(e) => setPrSourceBranch(e.target.value)}
                     />
                     <input
                       className="input"
-                      style={{ padding: "4px 6px", fontSize: 11, background: "#252526", borderColor: "#3c3c3c" }}
+                      style={{ padding: "4px 6px", fontSize: 11, background: "var(--bg-panel)", borderColor: "var(--border)" }}
                       placeholder="to (main)"
                       value={prTargetBranch}
                       onChange={(e) => setPrTargetBranch(e.target.value)}
@@ -1763,7 +2007,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                   <textarea
                     className="textarea"
                     rows={2}
-                    style={{ padding: "4px 6px", fontSize: 11, background: "#252526", borderColor: "#3c3c3c" }}
+                    style={{ padding: "4px 6px", fontSize: 11, background: "var(--bg-panel)", borderColor: "var(--border)" }}
                     placeholder="PR description (or click AI Generate)"
                     value={prDescription}
                     onChange={(e) => setPrDescription(e.target.value)}
@@ -1808,8 +2052,8 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                       style={{
                         padding: 6,
                         borderRadius: 4,
-                        background: "#252526",
-                        border: "1px solid #3c3c3c",
+                        background: "var(--bg-panel)",
+                        border: "1px solid var(--border)",
                         fontSize: 11,
                         display: "grid",
                         gap: 4,
@@ -1819,8 +2063,8 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                         <strong>{pr.title}</strong>{" "}
                         <span className="badge">{pr.status}</span>
                       </div>
-                      <div style={{ color: "#969696" }}>
-                        {pr.source_branch} → {pr.target_branch}
+                      <div style={{ color: "var(--text-muted)" }}>
+                        {pr.source_branch} Ã¢â€ â€™ {pr.target_branch}
                       </div>
                       {pr.status === "open" && (
                         <div style={{ display: "flex", gap: 4 }}>
@@ -1856,7 +2100,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
               )}
 
               {/* Commit Graph & History */}
-              <div style={{ borderTop: "1px solid #2b2b2b", paddingTop: 8, display: "grid", gap: 6 }}>
+              <div style={{ borderTop: "1px solid var(--border)", paddingTop: 8, display: "grid", gap: 6 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                   <span style={{ fontSize: 11, fontWeight: 600, display: "flex", alignItems: "center", gap: 5 }}>
                     <History size={12} color="#75beff" /> Commit Graph ({commits.length})
@@ -1912,7 +2156,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                     padding: 8,
                     fontSize: 11,
                     background: "#090d16",
-                    border: "1px solid #2b2b2b",
+                    border: "1px solid var(--border)",
                     borderRadius: 4,
                     maxHeight: 150,
                     overflow: "auto",
@@ -1937,12 +2181,12 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
               </button>
 
               {!onboarding ? (
-                <div style={{ fontSize: 11, color: "#969696" }}>
+                <div style={{ fontSize: 11, color: "var(--text-muted)" }}>
                   Click <strong>Analyze Project</strong> to detect languages, frameworks, dependencies, architecture diagram, run steps, and config issues.
                 </div>
               ) : (
                 <>
-                  <div style={{ padding: 8, borderRadius: 6, background: "#252526", border: "1px solid #3c3c3c", fontSize: 11 }}>
+                  <div style={{ padding: 8, borderRadius: 6, background: "var(--bg-panel)", border: "1px solid var(--border)", fontSize: 11 }}>
                     {onboarding.summary}
                   </div>
 
@@ -1960,7 +2204,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
 
                   <div>
                     <div style={{ fontSize: 11, fontWeight: 600, marginBottom: 4 }}>Folder Structure</div>
-                    <div style={{ fontSize: 11, color: "#cccccc", display: "grid", gap: 2 }}>
+                    <div style={{ fontSize: 11, color: "var(--text)", display: "grid", gap: 2 }}>
                       {onboarding.folder_structure.map((item) => (
                         <code key={item}>{item}</code>
                       ))}
@@ -1986,7 +2230,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                         padding: 8,
                         fontSize: 10,
                         background: "#090d16",
-                        border: "1px solid #2b2b2b",
+                        border: "1px solid var(--border)",
                         borderRadius: 4,
                         overflow: "auto",
                       }}
@@ -1997,16 +2241,16 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
 
                   <div>
                     <div style={{ fontSize: 11, fontWeight: 600, marginBottom: 4 }}>How to Run</div>
-                    <div style={{ fontSize: 11, whiteSpace: "pre-wrap", color: "#cccccc" }}>
+                    <div style={{ fontSize: 11, whiteSpace: "pre-wrap", color: "var(--text)" }}>
                       {onboarding.run_instructions}
                     </div>
                   </div>
 
                   {onboarding.configuration_issues.length > 0 && (
-                    <div style={{ padding: 8, borderRadius: 6, background: "#451a03", border: "1px solid #f59e0b", fontSize: 11 }}>
+                    <div style={{ padding: 8, borderRadius: 6, background: "#18181b", border: "1px solid #a1a1aa", fontSize: 11 }}>
                       <div style={{ fontWeight: 600, marginBottom: 4 }}>Configuration Issues</div>
                       {onboarding.configuration_issues.map((issue, i) => (
-                        <div key={i}>• {issue}</div>
+                        <div key={i}>Ã¢â‚¬Â¢ {issue}</div>
                       ))}
                     </div>
                   )}
@@ -2021,8 +2265,8 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
               style={{ flex: 1, overflowY: "auto", padding: 12, display: "grid", gap: 10, alignContent: "start" }}
             >
               <div style={{ fontSize: 12, fontWeight: 600 }}>Compute &amp; Storage Allocation</div>
-              <label style={{ fontSize: 11, color: "#969696" }}>
-                CPU Cores (0.25 – 4.0)
+              <label style={{ fontSize: 11, color: "var(--text-muted)" }}>
+                CPU Cores (0.25 Ã¢â‚¬â€œ 4.0)
                 <input
                   className="input"
                   type="number"
@@ -2031,11 +2275,11 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                   max={4}
                   value={cpuLimit}
                   onChange={(e) => setCpuLimit(Number(e.target.value))}
-                  style={{ marginTop: 4, background: "#252526", borderColor: "#3c3c3c" }}
+                  style={{ marginTop: 4, background: "var(--bg-panel)", borderColor: "var(--border)" }}
                 />
               </label>
-              <label style={{ fontSize: 11, color: "#969696" }}>
-                Memory (MB: 256 – 8192)
+              <label style={{ fontSize: 11, color: "var(--text-muted)" }}>
+                Memory (MB: 256 Ã¢â‚¬â€œ 8192)
                 <input
                   className="input"
                   type="number"
@@ -2044,11 +2288,11 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                   max={8192}
                   value={memoryMb}
                   onChange={(e) => setMemoryMb(Number(e.target.value))}
-                  style={{ marginTop: 4, background: "#252526", borderColor: "#3c3c3c" }}
+                  style={{ marginTop: 4, background: "var(--bg-panel)", borderColor: "var(--border)" }}
                 />
               </label>
-              <label style={{ fontSize: 11, color: "#969696" }}>
-                Storage (MB: 512 – 20480)
+              <label style={{ fontSize: 11, color: "var(--text-muted)" }}>
+                Storage (MB: 512 Ã¢â‚¬â€œ 20480)
                 <input
                   className="input"
                   type="number"
@@ -2057,14 +2301,14 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                   max={20480}
                   value={storageMb}
                   onChange={(e) => setStorageMb(Number(e.target.value))}
-                  style={{ marginTop: 4, background: "#252526", borderColor: "#3c3c3c" }}
+                  style={{ marginTop: 4, background: "var(--bg-panel)", borderColor: "var(--border)" }}
                 />
               </label>
               <button className="btn btn-primary" type="submit" style={{ justifyContent: "center" }}>
                 Apply Resource Limits
               </button>
 
-              <div style={{ borderTop: "1px solid #2b2b2b", paddingTop: 10, display: "grid", gap: 6 }}>
+              <div style={{ borderTop: "1px solid var(--border)", paddingTop: 10, display: "grid", gap: 6 }}>
                 <div style={{ fontSize: 12, fontWeight: 600 }}>Dependencies</div>
                 <button
                   type="button"
@@ -2081,7 +2325,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
         </div>
 
         {/* 3. Center Editor Group + Bottom Terminal/Ports Panel */}
-        <div style={{ display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0, background: "#1e1e1e" }}>
+        <div style={{ display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0, background: "var(--bg)" }}>
           <div style={{ flex: 1.35, minHeight: 0, display: "flex", flexDirection: "column" }}>
             {activeProposal && activeProposal.approval_status === "pending" ? (
               <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
@@ -2113,6 +2357,19 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                   <DiffEditor
                     height="100%"
                     theme={editorTheme}
+                    beforeMount={(monaco) => {
+                      monaco.editor.defineTheme("orcus-quiet", {
+                        base: "vs-dark",
+                        inherit: true,
+                        rules: [],
+                        colors: {
+                          "editor.background": "#0d0f12",
+                          "editorGutter.background": "#0d0f12",
+                          "editorLineNumber.foreground": "#475569",
+                          "editor.lineHighlightBackground": "#11161f",
+                        },
+                      });
+                    }}
                     language={detectLanguage(activeProposal.changes[0]?.path ?? "app.py")}
                     original={activeProposal.changes[0]?.original_content ?? ""}
                     modified={activeProposal.changes[0]?.proposed_content ?? ""}
@@ -2128,8 +2385,8 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                     height: 35,
                     display: "flex",
                     alignItems: "center",
-                    background: "#181818",
-                    borderBottom: "1px solid #2b2b2b",
+                    background: "var(--bg-elevated)",
+                    borderBottom: "1px solid var(--border)",
                     overflowX: "auto",
                   }}
                 >
@@ -2147,9 +2404,9 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                           padding: "0 12px",
                           fontSize: 12,
                           cursor: "pointer",
-                          background: isActive ? "#1e1e1e" : "#181818",
-                          color: isActive ? "#ffffff" : "#969696",
-                          borderRight: "1px solid #2b2b2b",
+                          background: isActive ? "var(--bg)" : "var(--bg-elevated)",
+                          color: isActive ? "var(--text)" : "var(--text-muted)",
+                          borderRight: "1px solid var(--border)",
                           borderTop: isActive ? "1px solid #0078d4" : "1px solid transparent",
                           whiteSpace: "nowrap",
                         }}
@@ -2157,7 +2414,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                         <FileCode2 size={13} color="#75beff" />
                         <span>
                           {tabPath}
-                          {isActive && dirty ? " ●" : ""}
+                          {isActive && dirty ? " Ã¢â€”Â" : ""}
                         </span>
                         <button
                           type="button"
@@ -2165,7 +2422,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                           style={{
                             background: "none",
                             border: "none",
-                            color: "#969696",
+                            color: "var(--text-muted)",
                             padding: 0,
                             display: "grid",
                             placeItems: "center",
@@ -2187,9 +2444,9 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                         padding: "0 12px",
                         fontSize: 12,
                         cursor: "pointer",
-                        background: appPreviewTabActive ? "#1e1e1e" : "#181818",
-                        color: appPreviewTabActive ? "#ffffff" : "#969696",
-                        borderRight: "1px solid #2b2b2b",
+                        background: appPreviewTabActive ? "var(--bg)" : "var(--bg-elevated)",
+                        color: appPreviewTabActive ? "var(--text)" : "var(--text-muted)",
+                        borderRight: "1px solid var(--border)",
                         borderTop: appPreviewTabActive ? "1px solid #10b981" : "1px solid transparent",
                         whiteSpace: "nowrap",
                       }}
@@ -2206,7 +2463,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                         style={{
                           background: "none",
                           border: "none",
-                          color: "#969696",
+                          color: "var(--text-muted)",
                           padding: 0,
                           display: "grid",
                           placeItems: "center",
@@ -2225,10 +2482,10 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                     alignItems: "center",
                     justifyContent: "space-between",
                     padding: "3px 12px",
-                    background: "#1e1e1e",
-                    borderBottom: "1px solid #2b2b2b",
+                    background: "var(--bg)",
+                    borderBottom: "1px solid var(--border)",
                     fontSize: 11,
-                    color: "#969696",
+                    color: "var(--text-muted)",
                   }}
                 >
                   <span>
@@ -2242,8 +2499,8 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                         width: 120,
                         padding: "1px 6px",
                         fontSize: 11,
-                        background: "#252526",
-                        borderColor: "#3c3c3c",
+                        background: "var(--bg-panel)",
+                        borderColor: "var(--border)",
                       }}
                       value={editorTheme}
                       onChange={(e) => setEditorTheme(e.target.value as typeof editorTheme)}
@@ -2261,8 +2518,8 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                         width: 135,
                         padding: "1px 6px",
                         fontSize: 11,
-                        background: "#252526",
-                        borderColor: "#3c3c3c",
+                        background: "var(--bg-panel)",
+                        borderColor: "var(--border)",
                       }}
                       value={activeLanguage}
                       onChange={(e) => setLanguageOverride(e.target.value)}
@@ -2279,8 +2536,8 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                       style={{
                         padding: "1px 8px",
                         fontSize: 11,
-                        background: "#252526",
-                        borderColor: "#3c3c3c",
+                        background: "var(--bg-panel)",
+                        borderColor: "var(--border)",
                       }}
                       onClick={() => void createStarterFile(activeLanguage)}
                       title="Create a new starter file in the selected language"
@@ -2312,15 +2569,15 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                           alignItems: "center",
                           justifyContent: "space-between",
                           padding: "6px 12px",
-                          background: "#181818",
-                          borderBottom: "1px solid #2b2b2b",
+                          background: "var(--bg-elevated)",
+                          borderBottom: "1px solid var(--border)",
                           fontSize: 12,
                           gap: 10,
                         }}
                       >
                         <div style={{ display: "flex", alignItems: "center", gap: 8, color: "#9ca3af" }}>
                           <Globe size={13} color="#10b981" />
-                          <span style={{ fontFamily: "monospace", color: "#e5e7eb" }}>
+                          <span style={{ fontFamily: "monospace", color: "var(--text)" }}>
                             {tokenizedPreviewUrl}
                           </span>
                         </div>
@@ -2329,7 +2586,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                             <button
                               type="button"
                               className="btn"
-                              style={{ padding: "2px 8px", fontSize: 11, background: "#252526", borderColor: "#3c3c3c" }}
+                              style={{ padding: "2px 8px", fontSize: 11, background: "var(--bg-panel)", borderColor: "var(--border)" }}
                               onClick={() => {
                                 setUseProxyPreview((v) => !v);
                                 setAppPreviewReloadKey((k) => k + 1);
@@ -2342,7 +2599,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                           <button
                             type="button"
                             className="btn"
-                            style={{ padding: "2px 8px", fontSize: 11, background: "#252526", borderColor: "#3c3c3c" }}
+                            style={{ padding: "2px 8px", fontSize: 11, background: "var(--bg-panel)", borderColor: "var(--border)" }}
                             onClick={() => setAppPreviewReloadKey((k) => k + 1)}
                           >
                             <RefreshCw size={11} /> Reload
@@ -2352,7 +2609,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                             href={tokenizedPreviewUrl}
                             target="_blank"
                             rel="noreferrer"
-                            style={{ padding: "2px 8px", fontSize: 11, textDecoration: "none", background: "#252526", borderColor: "#3c3c3c" }}
+                            style={{ padding: "2px 8px", fontSize: 11, textDecoration: "none", background: "var(--bg-panel)", borderColor: "var(--border)" }}
                           >
                             <ExternalLink size={11} /> New Browser Tab
                           </a>
@@ -2362,7 +2619,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                         key={appPreviewReloadKey}
                         title="ORCUS Live App Preview"
                         src={tokenizedPreviewUrl}
-                        style={{ width: "100%", flex: 1, border: "none", background: "#ffffff" }}
+                        style={{ width: "100%", flex: 1, border: "none", background: "var(--text)" }}
                       />
                     </div>
                   ) : editorMode === "preview" && activeFile ? (
@@ -2374,7 +2631,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                           <iframe
                             title={activeFile}
                             src={rawUrl}
-                            style={{ width: "100%", height: "100%", border: "none", background: "#ffffff" }}
+                            style={{ width: "100%", height: "100%", border: "none", background: "var(--text)" }}
                           />
                         );
                       }
@@ -2391,7 +2648,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                             title={activeFile}
                             srcDoc={editorContent}
                             sandbox=""
-                            style={{ width: "100%", height: "100%", border: "none", background: "#ffffff" }}
+                            style={{ width: "100%", height: "100%", border: "none", background: "var(--text)" }}
                           />
                         );
                       }
@@ -2405,14 +2662,14 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                                   .split(/\r?\n/)
                                   .slice(0, 100)
                                   .map((row, rIdx) => (
-                                    <tr key={rIdx} style={{ borderBottom: "1px solid #2b2b2b" }}>
+                                    <tr key={rIdx} style={{ borderBottom: "1px solid var(--border)" }}>
                                       {row.split(",").map((cell, cIdx) => (
                                         <td
                                           key={cIdx}
                                           style={{
                                             padding: "6px 10px",
                                             fontWeight: rIdx === 0 ? 600 : 400,
-                                            background: rIdx === 0 ? "#252526" : "transparent",
+                                            background: rIdx === 0 ? "var(--bg-panel)" : "transparent",
                                           }}
                                         >
                                           {cell}
@@ -2435,6 +2692,19 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                     <Editor
                       height="100%"
                       theme={editorTheme}
+                      beforeMount={(monaco) => {
+                        monaco.editor.defineTheme("orcus-quiet", {
+                          base: "vs-dark",
+                          inherit: true,
+                          rules: [],
+                          colors: {
+                            "editor.background": "#0d0f12",
+                            "editorGutter.background": "#0d0f12",
+                            "editorLineNumber.foreground": "#475569",
+                            "editor.lineHighlightBackground": "#11161f",
+                          },
+                        });
+                      }}
                       path={activeFile ?? "untitled.txt"}
                       language={activeLanguage}
                       value={editorContent}
@@ -2460,9 +2730,9 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
             style={{
               flex: 0.9,
               minHeight: 190,
-              borderTop: "1px solid #2b2b2b",
-              background: "#181818",
-              display: "flex",
+              borderTop: "1px solid rgba(30, 41, 59, 0.8)",
+              background: "var(--bg)",
+              display: terminalOpen ? "flex" : "none",
               flexDirection: "column",
             }}
           >
@@ -2473,7 +2743,8 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                 padding: "0 14px",
                 height: 32,
                 alignItems: "center",
-                borderBottom: "1px solid #2b2b2b",
+                background: "var(--bg-elevated)",
+                borderBottom: "1px solid rgba(30, 41, 59, 0.8)",
                 fontSize: 11,
                 fontWeight: 600,
               }}
@@ -2486,8 +2757,8 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                     height: "100%",
                     background: "transparent",
                     border: "none",
-                    borderBottom: bottomTab === "terminal" ? "1px solid #0078d4" : "1px solid transparent",
-                    color: bottomTab === "terminal" ? "#ffffff" : "#969696",
+                    borderBottom: bottomTab === "terminal" ? "1px solid #ffffff" : "1px solid transparent",
+                    color: bottomTab === "terminal" ? "var(--text)" : "var(--text-muted)",
                     letterSpacing: 0.6,
                   }}
                 >
@@ -2501,7 +2772,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                     background: "transparent",
                     border: "none",
                     borderBottom: bottomTab === "ports" ? "1px solid #0078d4" : "1px solid transparent",
-                    color: bottomTab === "ports" ? "#ffffff" : "#969696",
+                    color: bottomTab === "ports" ? "var(--text)" : "var(--text-muted)",
                     letterSpacing: 0.6,
                   }}
                 >
@@ -2515,7 +2786,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                     background: "transparent",
                     border: "none",
                     borderBottom: bottomTab === "run-project" ? "1px solid #8b5cf6" : "1px solid transparent",
-                    color: bottomTab === "run-project" ? "#ffffff" : "#969696",
+                    color: bottomTab === "run-project" ? "var(--text)" : "var(--text-muted)",
                     letterSpacing: 0.6,
                     display: "flex",
                     alignItems: "center",
@@ -2531,7 +2802,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                 <button
                   type="button"
                   className="btn"
-                  style={{ padding: "2px 8px", fontSize: 11, background: "#252526", borderColor: "#3c3c3c" }}
+                  style={{ padding: "2px 8px", fontSize: 11, background: "var(--bg-panel)", borderColor: "var(--border)" }}
                   onClick={() => void handleTogglePreviewVisibility()}
                 >
                   {ws.preview_public ? <Unlock size={11} /> : <Lock size={11} />}{" "}
@@ -2555,10 +2826,10 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                   <iframe
                     title="ORCUS Workspace App Preview"
                     src={tokenizedPreviewUrl}
-                    style={{ width: "100%", height: "100%", border: "none", background: "#ffffff" }}
+                    style={{ width: "100%", height: "100%", border: "none", background: "var(--text)" }}
                   />
                 ) : (
-                  <div style={{ padding: 20, fontSize: 13, color: "#969696" }}>
+                  <div style={{ padding: 20, fontSize: 13, color: "var(--text-muted)" }}>
                     <div style={{ marginBottom: 12 }}>
                       No forwarded ports. Forward a port to access your running services locally.
                     </div>
@@ -2577,21 +2848,21 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                     flexDirection: "column",
                     gap: 12,
                     fontSize: 12,
-                    color: "#d4d4d4",
+                    color: "var(--text)",
                   }}
                 >
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                       <Sparkles size={15} color="#a78bfa" />
-                      <strong style={{ color: "#ffffff" }}>
-                        {runPlan ? `AI Project Runner — ${runPlan.project_type}` : "AI Project Runner"}
+                      <strong style={{ color: "var(--text)" }}>
+                        {runPlan ? `AI Project Runner Ã¢â‚¬â€ ${runPlan.project_type}` : "AI Project Runner"}
                       </strong>
                     </div>
                     <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                       <button
                         type="button"
                         className="btn"
-                        style={{ padding: "4px 10px", fontSize: 11, background: "#252526", borderColor: "#3c3c3c" }}
+                        style={{ padding: "4px 10px", fontSize: 11, background: "var(--bg-panel)", borderColor: "var(--border)" }}
                         onClick={() => void handleAnalyzeProjectRun()}
                         disabled={runPlanLoading || projectLaunching}
                       >
@@ -2641,18 +2912,18 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                   )}
 
                   {!runPlanLoading && !runPlan && (
-                    <div style={{ color: "#969696" }}>
+                    <div style={{ color: "var(--text-muted)" }}>
                       Click <strong>Run Project (AI)</strong> to detect your project stack, install dependencies, and start all services as a working system.
                     </div>
                   )}
 
                   {runPlan && (
                     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-                      <div style={{ background: "#1e1e1e", border: "1px solid #2b2b2b", borderRadius: 6, padding: 10 }}>
+                      <div style={{ background: "var(--bg)", border: "1px solid var(--border)", borderRadius: 6, padding: 10 }}>
                         <div style={{ color: "#9cdcfe", fontWeight: 600, marginBottom: 4 }}>AI Execution Plan</div>
-                        <div style={{ color: "#cccccc", marginBottom: 8 }}>{runPlan.summary}</div>
+                        <div style={{ color: "var(--text)", marginBottom: 8 }}>{runPlan.summary}</div>
                         {runPlan.env_notes.length > 0 && (
-                          <div style={{ color: "#fbbf24", fontSize: 11, marginBottom: 8 }}>
+                          <div style={{ color: "#d4d4d8", fontSize: 11, marginBottom: 8 }}>
                             {runPlan.env_notes.join(" ")}
                           </div>
                         )}
@@ -2677,8 +2948,8 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                                 alignItems: "center",
                               }}
                             >
-                              <span style={{ color: svc.is_primary_preview ? "#4ade80" : "#e5e7eb", fontWeight: 600 }}>
-                                {svc.name} {svc.is_primary_preview ? "★" : ""}
+                              <span style={{ color: svc.is_primary_preview ? "#4ade80" : "var(--text)", fontWeight: 600 }}>
+                                {svc.name} {svc.is_primary_preview ? "Ã¢Ëœâ€¦" : ""}
                               </span>
                               <input
                                 value={svc.cwd}
@@ -2690,7 +2961,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                                 style={{
                                   background: "#111827",
                                   border: "1px solid #374151",
-                                  color: "#e5e7eb",
+                                  color: "var(--text)",
                                   borderRadius: 4,
                                   padding: "3px 6px",
                                   fontSize: 11,
@@ -2707,7 +2978,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                                 style={{
                                   background: "#111827",
                                   border: "1px solid #374151",
-                                  color: "#e5e7eb",
+                                  color: "var(--text)",
                                   borderRadius: 4,
                                   padding: "3px 6px",
                                   fontSize: 11,
@@ -2720,7 +2991,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                         </div>
                       </div>
 
-                      <div style={{ background: "#111318", border: "1px solid #2b2b2b", borderRadius: 6, padding: 10, display: "flex", flexDirection: "column", minHeight: 130 }}>
+                      <div style={{ background: "#111318", border: "1px solid var(--border)", borderRadius: 6, padding: 10, display: "flex", flexDirection: "column", minHeight: 130 }}>
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
                           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                             {projectServices.map((svc) => (
@@ -2807,7 +3078,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                           {(() => {
                             const activeSvc = projectServices.find((s) => s.name === selectedServiceLog) ?? projectServices[0];
                             if (activeSvc) {
-                              return activeSvc.logs || `[${activeSvc.name}] Started on port ${activeSvc.port} (${activeSvc.command}) — waiting for output...`;
+                              return activeSvc.logs || `[${activeSvc.name}] Started on port ${activeSvc.port} (${activeSvc.command}) Ã¢â‚¬â€ waiting for output...`;
                             }
                             return projectInstallLogs || "Ready to launch. Click 'Launch Entire System' to start.";
                           })()}
@@ -2825,8 +3096,8 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
         {chatOpen && (
           <div
             style={{
-              borderLeft: "1px solid #2b2b2b",
-              background: "#181818",
+              borderLeft: "1px solid var(--border)",
+              background: "var(--bg-elevated)",
               display: "flex",
               flexDirection: "column",
               minHeight: 0,
@@ -2835,7 +3106,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
             <div
               style={{
                 padding: "8px 12px",
-                borderBottom: "1px solid #2b2b2b",
+                borderBottom: "1px solid var(--border)",
                 display: "flex",
                 justifyContent: "space-between",
                 alignItems: "center",
@@ -2871,11 +3142,11 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                     margin: "auto",
                     textAlign: "center",
                     padding: "24px 12px",
-                    color: "#969696",
+                    color: "var(--text-muted)",
                   }}
                 >
-                  <Bot size={28} color="#969696" style={{ marginBottom: 8 }} />
-                  <div style={{ fontSize: 15, fontWeight: 600, color: "#cccccc", marginBottom: 4 }}>
+                  <Bot size={28} color="var(--text-muted)" style={{ marginBottom: 8 }} />
+                  <div style={{ fontSize: 15, fontWeight: 600, color: "var(--text)", marginBottom: 4 }}>
                     Build with Agent
                   </div>
                   <div style={{ fontSize: 12 }}>AI responses may be inaccurate</div>
@@ -2887,8 +3158,8 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                     style={{
                       padding: 10,
                       borderRadius: 6,
-                      background: m.role === "user" ? "#094771" : "#252526",
-                      border: "1px solid #3c3c3c",
+                      background: m.role === "user" ? "#094771" : "var(--bg-panel)",
+                      border: "1px solid var(--border)",
                       fontSize: 12,
                       whiteSpace: "pre-wrap",
                     }}
@@ -2909,15 +3180,15 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                 margin: 10,
                 padding: 10,
                 borderRadius: 8,
-                background: "#252526",
-                border: "1px solid #3c3c3c",
+                background: "var(--bg-panel)",
+                border: "1px solid var(--border)",
                 display: "grid",
                 gap: 8,
               }}
             >
-              <div style={{ fontSize: 11, color: "#969696" }}>
+              <div style={{ fontSize: 11, color: "var(--text-muted)" }}>
                 Context:{" "}
-                <span style={{ color: "#cccccc" }}>
+                <span style={{ color: "var(--text)" }}>
                   {contextFiles.length > 0
                     ? contextFiles.join(", ")
                     : activeFile
@@ -2947,8 +3218,8 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
                     flex: 1,
                     fontSize: 11,
                     padding: "3px 6px",
-                    background: "#1e1e1e",
-                    borderColor: "#3c3c3c",
+                    background: "var(--bg)",
+                    borderColor: "var(--border)",
                   }}
                   value={selectedProviderId}
                   onChange={(e) => setSelectedProviderId(e.target.value)}
@@ -2979,7 +3250,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
         style={{
           height: 24,
           background: "#007acc",
-          color: "#ffffff",
+          color: "var(--text)",
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
@@ -3001,7 +3272,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
             style={{
               background: "rgba(255,255,255,0.14)",
               border: "none",
-              color: "#ffffff",
+              color: "var(--text)",
               padding: "1px 8px",
               borderRadius: 3,
               fontSize: 11,
@@ -3010,7 +3281,7 @@ export const CloudIdeView: React.FC<CloudIdeViewProps> = ({
             Codespace: {ws.status} (click to {ws.status === "running" ? "stop" : "start"})
           </button>
           <span>
-            {cpuLimit} vCPU • {memoryMb}MB RAM
+            {cpuLimit} vCPU Ã¢â‚¬Â¢ {memoryMb}MB RAM
           </span>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 14 }}>

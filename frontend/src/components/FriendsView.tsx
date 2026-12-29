@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+﻿import React, { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
   Check,
@@ -135,14 +135,14 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
     <div
       style={{
         minHeight: "100vh",
-        background: "radial-gradient(ellipse at top right, rgba(37, 99, 235, 0.12), transparent 50%), #070b14",
+        background: "radial-gradient(ellipse at top right, rgba(37, 99, 235, 0.12), transparent 50%), var(--bg)",
         color: "var(--text)",
       }}
     >
       <div
         style={{
-          borderBottom: "1px solid #1e293b",
-          background: "#0b101b",
+          borderBottom: "1px solid var(--border)",
+          background: "var(--bg-elevated)",
           padding: "12px 24px",
           display: "flex",
           justifyContent: "space-between",
@@ -157,7 +157,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
             Dashboard
           </button>
         </div>
-        <div style={{ fontSize: 13, color: "#94a3b8" }}>ORCUS Friends &amp; Contributors</div>
+        <div style={{ fontSize: 13, color: "var(--text-muted)" }}>ORCUS Friends &amp; Contributors</div>
       </div>
 
       <div
@@ -177,8 +177,8 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
               width: 240,
               height: 240,
               borderRadius: "50%",
-              background: "#0b101b",
-              border: "2px solid #1e293b",
+              background: "var(--bg-elevated)",
+              border: "2px solid var(--border)",
               boxShadow: "0 8px 28px rgba(37, 99, 235, 0.18)",
               display: "grid",
               placeItems: "center",
@@ -219,7 +219,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
           <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, color: "#8b949e" }}>
             <Users size={14} />
             <span>
-              <strong style={{ color: "#e6edf3" }}>{friendsData.friends.length}</strong> friends ·{" "}
+              <strong style={{ color: "#e6edf3" }}>{friendsData.friends.length}</strong> friends Â·{" "}
               <strong style={{ color: "#e6edf3" }}>{friendsData.incoming_requests.length}</strong>{" "}
               requests
             </span>

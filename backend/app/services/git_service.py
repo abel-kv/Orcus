@@ -44,79 +44,7 @@ def validate_remote_url(url: str) -> str:
 
 
 def _template_files(template: str, repo_name: str) -> dict[str, str]:
-    """Starter files for MVP runtime templates (Python, Node.js, static web)."""
-    if template == "python":
-        return {
-            "README.md": f"# {repo_name}\n\nPython starter project running in ORCUS.\n",
-            "app.py": (
-                "from http.server import BaseHTTPRequestHandler, HTTPServer\n"
-                "import os\n\n"
-                "class Handler(BaseHTTPRequestHandler):\n"
-                "    def do_GET(self):\n"
-                "        self.send_response(200)\n"
-                "        self.send_header('Content-Type', 'text/html; charset=utf-8')\n"
-                "        self.end_headers()\n"
-                f"        self.wfile.write(b'<h1>Hello from {repo_name} (Python)</h1>')\n\n"
-                "if __name__ == '__main__':\n"
-                "    port = int(os.environ.get('PORT', '8000'))\n"
-                "    HTTPServer(('127.0.0.1', port), Handler).serve_forever()\n"
-            ),
-            "test_app.py": (
-                "def add(a: int, b: int) -> int:\n"
-                "    return a + b\n\n"
-                "def test_add():\n"
-                "    assert add(2, 3) == 5\n"
-            ),
-            "requirements.txt": "pytest>=8.0.0\n",
-        }
-    if template == "node":
-        return {
-            "README.md": f"# {repo_name}\n\nNode.js starter project running in ORCUS.\n",
-            "package.json": (
-                '{\n'
-                f'  "name": "{repo_name.lower()}",\n'
-                '  "version": "0.1.0",\n'
-                '  "scripts": {\n'
-                '    "start": "node index.js",\n'
-                '    "test": "node --test"\n'
-                '  }\n'
-                '}\n'
-            ),
-            "index.js": (
-                "const http = require('http');\n"
-                "const port = Number(process.env.PORT || 3000);\n"
-                "const server = http.createServer((_req, res) => {\n"
-                "  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });\n"
-                f"  res.end('<h1>Hello from {repo_name} (Node.js)</h1>');\n"
-                "});\n"
-                "server.listen(port, '127.0.0.1', () => {\n"
-                "  console.log(`Server listening on http://127.0.0.1:${port}`);\n"
-                "});\n"
-            ),
-            "index.test.js": (
-                "const test = require('node:test');\n"
-                "const assert = require('node:assert');\n"
-                "test('basic arithmetic', () => {\n"
-                "  assert.strictEqual(2 + 2, 4);\n"
-                "});\n"
-            ),
-        }
-    if template == "static":
-        return {
-            "README.md": f"# {repo_name}\n\nStatic web starter project running in ORCUS.\n",
-            "index.html": (
-                "<!doctype html>\n"
-                "<html lang=\"en\">\n"
-                "<head><meta charset=\"utf-8\"><title>" + repo_name + "</title></head>\n"
-                "<body>\n"
-                f"  <h1>{repo_name}</h1>\n"
-                "  <p>Static preview served from ORCUS.</p>\n"
-                "  <script src=\"app.js\"></script>\n"
-                "</body>\n"
-                "</html>\n"
-            ),
-            "app.js": "console.log('ORCUS static starter ready');\n",
-        }
+    """Initial files for a new repository (README.md only)."""
     return {
         "README.md": f"# {repo_name}\n\nInitialized in ORCUS.\n",
     }
@@ -287,6 +215,63 @@ class GitService:
         head_proc = _run_git(["--git-dir", str(bare_path), "symbolic-ref", "--short", "HEAD"])
         default_branch = head_proc.stdout.strip() or "main"
         return bare_path, default_branch
+
+    def import_local_files_repository(
+        self,
+        *,
+        repo_id: str,
+        repo_name: str,
+        description: str,
+        visibility: str,
+        files: list[tuple[str, bytes]],
+        author_name: str,
+        author_email: str,
+    ) -> tuple[Path, str]:
+        """Initialize a bare Git repository and commit uploaded local files on `main`."""
+        settings.ensure_directories()
+        bare_path = settings.repos_dir / f"{repo_id}.git"
+        if bare_path.exists():
+            shutil.rmtree(bare_path)
+
+        _run_git(["init", "--bare", "--initial-branch=main", str(bare_path)])
+
+        written = 0
+        with tempfile.TemporaryDirectory(prefix="atheon_local_") as tmp:
+            work_dir = Path(tmp) / "seed"
+            _run_git(["clone", str(bare_path), str(work_dir)])
+            _run_git(["checkout", "-B", "main"], cwd=work_dir)
+            _run_git(["config", "user.name", author_name], cwd=work_dir)
+            _run_git(["config", "user.email", author_email], cwd=work_dir)
+
+            root_resolved = work_dir.resolve()
+            for raw_rel, content_bytes in files:
+                cleaned = raw_rel.replace("\\", "/").lstrip("/")
+                parts = [p for p in cleaned.split("/") if p]
+                if not parts or ".." in parts or ".git" in parts:
+                    continue
+                target = (root_resolved / "/".join(parts)).resolve()
+                try:
+                    target.relative_to(root_resolved)
+                except ValueError:
+                    continue
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(content_bytes)
+                written += 1
+
+            if written == 0:
+                raise GitServiceError("No valid files found to import")
+
+            _run_git(["add", "."], cwd=work_dir)
+            _run_git(["commit", "-m", "Initial commit from local storage"], cwd=work_dir)
+            _run_git(["push", "-u", "origin", "main"], cwd=work_dir)
+
+        _run_git(["--git-dir", str(bare_path), "symbolic-ref", "HEAD", "refs/heads/main"])
+        self._sync_gitea_if_configured(
+            name=repo_name,
+            description=description,
+            private=(visibility == "private"),
+        )
+        return bare_path, "main"
 
     def list_tree(self, bare_path: Path, *, ref: str = "HEAD", path: str = "") -> list[dict[str, Any]]:
         safe_ref = "HEAD" if ref == "HEAD" else validate_git_ref(ref)

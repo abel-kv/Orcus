@@ -40,6 +40,18 @@ class RepositoryImportRequest(BaseModel):
     credential_id: str | None = None
 
 
+class LocalFileEntry(BaseModel):
+    path: str = Field(min_length=1, max_length=512)
+    content_b64: str
+
+
+class RepositoryLocalImportRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120, pattern=r"^[a-zA-Z0-9._-]+$")
+    description: str = Field(default="", max_length=1000)
+    visibility: Literal["public", "private"] = "private"
+    files: list[LocalFileEntry] = Field(min_length=1, max_length=1000)
+
+
 class RepositoryResponse(BaseModel):
     id: str
     owner_id: str

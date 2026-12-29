@@ -44,6 +44,7 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = 60 * 24
     password_reset_expire_minutes: int = 30
     encryption_secret: str = "dev-insecure-encryption-secret-change-in-production"
+    google_client_id: str = "405657189474-rcvpl50368km0bt3f0nv4fa3hao3q4he.apps.googleusercontent.com"
 
     # Git Hosting (local bare repos by default; optional Gitea/Forgejo URL)
     git_hosting_mode: str = "local"  # "local" | "gitea"
