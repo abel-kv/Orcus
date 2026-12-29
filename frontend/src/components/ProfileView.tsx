@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+﻿import React, { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
   Award,
@@ -175,14 +175,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     <div
       style={{
         minHeight: "100vh",
-        background: "radial-gradient(ellipse at top right, rgba(37, 99, 235, 0.12), transparent 50%), #070b14",
+        background: "radial-gradient(ellipse at top right, rgba(37, 99, 235, 0.12), transparent 50%), var(--bg)",
         color: "var(--text)",
       }}
     >
       <div
         style={{
-          borderBottom: "1px solid #1e293b",
-          background: "#0b101b",
+          borderBottom: "1px solid var(--border)",
+          background: "var(--bg-elevated)",
           padding: "12px 24px",
           display: "flex",
           justifyContent: "space-between",
@@ -202,7 +202,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             <Users size={14} /> Friends &amp; Find Users
           </button>
         </div>
-        <div style={{ fontSize: 13, color: "#94a3b8" }}>ORCUS Developer Profile</div>
+        <div style={{ fontSize: 13, color: "var(--text-muted)" }}>ORCUS Developer Profile</div>
       </div>
 
       <div
@@ -222,8 +222,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               width: 240,
               height: 240,
               borderRadius: "50%",
-              background: "#0b101b",
-              border: "2px solid #1e293b",
+              background: "var(--bg-elevated)",
+              border: "2px solid var(--border)",
               boxShadow: "0 8px 28px rgba(37, 99, 235, 0.18)",
               display: "grid",
               placeItems: "center",
@@ -368,7 +368,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </div>
           )}
 
-          {/* Followers · Following · Friends Navigation */}
+          {/* Followers Â· Following Â· Friends Navigation */}
           <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, color: "#8b949e", flexWrap: "wrap" }}>
             <Users size={14} />
             <button
@@ -378,7 +378,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             >
               <strong style={{ color: "#e6edf3" }}>{detail?.followers_count ?? 0}</strong> followers
             </button>
-            <span>·</span>
+            <span>Â·</span>
             <button
               type="button"
               onClick={() => setTab("following")}
@@ -386,7 +386,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             >
               <strong style={{ color: "#e6edf3" }}>{detail?.following_count ?? 0}</strong> following
             </button>
-            <span>·</span>
+            <span>Â·</span>
             <button
               type="button"
               onClick={onOpenFriends}
@@ -479,8 +479,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         textAlign: "left",
                         padding: 14,
                         borderRadius: 10,
-                        background: "#0b101b",
-                        border: "1px solid #1e293b",
+                        background: "var(--bg-elevated)",
+                        border: "1px solid var(--border)",
                         display: "grid",
                         gap: 8,
                       }}
@@ -491,7 +491,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         </span>
                         <span className={`badge badge-${repo.visibility}`}>{repo.visibility}</span>
                       </div>
-                      <div style={{ fontSize: 12, color: "#94a3b8" }}>
+                      <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
                         {repo.description || "Git repository hosted on ORCUS"}
                       </div>
                     </button>
@@ -507,8 +507,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 style={{
                   padding: 16,
                   borderRadius: 10,
-                  border: "1px solid #1e293b",
-                  background: "#0b101b",
+                  border: "1px solid var(--border)",
+                  background: "var(--bg-elevated)",
                 }}
               >
                 <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 12 }}>

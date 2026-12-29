@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 import mimetypes
 import subprocess
 from datetime import datetime, timezone
@@ -34,6 +36,7 @@ from app.schemas.repos import (
     RepoLanguageStat,
     RepositoryCreateRequest,
     RepositoryImportRequest,
+    RepositoryLocalImportRequest,
     RepositoryResponse,
     RepositoryUpdateRequest,
     RepoTreeEntry,
@@ -242,6 +245,75 @@ def import_repository(
         resource_type="repository",
         resource_id=repo.id,
         metadata={"name": repo.name, "visibility": repo.visibility},
+    )
+    db.commit()
+    db.refresh(repo)
+    return RepositoryResponse.model_validate(repo)
+
+
+@router.post("/import-local", response_model=RepositoryResponse, status_code=status.HTTP_201_CREATED)
+def import_local_repository(
+    payload: RepositoryLocalImportRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> RepositoryResponse:
+    existing = db.scalar(
+        select(Repository).where(
+            Repository.owner_id == current_user.id,
+            Repository.name == payload.name,
+        )
+    )
+    if existing is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="You already own a repository with this name",
+        )
+
+    decoded_files: list[tuple[str, bytes]] = []
+    for entry in payload.files:
+        try:
+            raw_bytes = base64.b64decode(entry.content_b64, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Invalid base64 content for {entry.path}",
+            ) from exc
+        decoded_files.append((entry.path, raw_bytes))
+
+    repo = Repository(
+        owner_id=current_user.id,
+        name=payload.name,
+        description=payload.description.strip() or "Imported from local storage",
+        visibility=payload.visibility,
+        default_branch="main",
+        local_path="",
+    )
+    db.add(repo)
+    db.flush()
+
+    try:
+        bare_path, default_branch = git_service.import_local_files_repository(
+            repo_id=repo.id,
+            repo_name=repo.name,
+            description=repo.description,
+            visibility=repo.visibility,
+            files=decoded_files,
+            author_name=current_user.name,
+            author_email=current_user.email,
+        )
+    except GitServiceError as exc:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    repo.local_path = str(bare_path)
+    repo.default_branch = default_branch
+    record_audit_event(
+        db,
+        user_id=current_user.id,
+        action="repo.imported_local",
+        resource_type="repository",
+        resource_id=repo.id,
+        metadata={"name": repo.name, "visibility": repo.visibility, "file_count": len(decoded_files)},
     )
     db.commit()
     db.refresh(repo)

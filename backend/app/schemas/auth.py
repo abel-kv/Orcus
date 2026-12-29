@@ -17,6 +17,11 @@ class UserLoginRequest(BaseModel):
     password: str = Field(min_length=1, max_length=128)
 
 
+class GoogleAuthRequest(BaseModel):
+    credential: str | None = Field(default=None, min_length=10)
+    access_token: str | None = Field(default=None, min_length=10)
+
+
 class UserProfileUpdateRequest(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=120)
     username: str | None = Field(default=None, max_length=64)

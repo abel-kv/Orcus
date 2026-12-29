@@ -62,15 +62,15 @@ def test_repository_create_browse_and_visibility(test_client: TestClient) -> Non
     )
     assert tree.status_code == 200
     names = {entry["name"] for entry in tree.json()}
-    assert {"app.py", "test_app.py", "README.md"}.issubset(names)
+    assert names == {"README.md"}
 
     blob = test_client.get(
         f"/api/repos/{priv_repo['id']}/blob",
-        params={"path": "app.py"},
+        params={"path": "README.md"},
         headers={"Authorization": f"Bearer {token_a}"},
     )
     assert blob.status_code == 200
-    assert "HTTPServer" in blob.json()["content"]
+    assert "secret-app" in blob.json()["content"]
 
     branches = test_client.get(
         f"/api/repos/{priv_repo['id']}/branches",

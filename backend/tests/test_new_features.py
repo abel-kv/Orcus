@@ -125,6 +125,24 @@ def test_one_workspace_per_repo_search_multilang_git_pr_and_preview_visibility(
     assert res_upd.json()["resource_limits"]["cpu_limit"] == 2.5
 
     # 7. Public vs Private preview URL visibility
+    test_client.put(
+        f"/api/workspaces/{ws_id}/files/write",
+        json={
+            "path": "app.py",
+            "content": (
+                "from http.server import BaseHTTPRequestHandler, HTTPServer\n"
+                "import os\n\n"
+                "class H(BaseHTTPRequestHandler):\n"
+                "    def do_GET(self):\n"
+                "        self.send_response(200)\n"
+                "        self.send_header('Content-Type', 'text/html')\n"
+                "        self.end_headers()\n"
+                "        self.wfile.write(b'<h1>Preview OK</h1>')\n\n"
+                "HTTPServer(('127.0.0.1', int(os.environ.get('PORT', '8000'))), H).serve_forever()\n"
+            ),
+        },
+        headers=headers,
+    )
     run_resp = test_client.post(f"/api/workspaces/{ws_id}/run", json={}, headers=headers)
     assert run_resp.status_code == 200, run_resp.text
 

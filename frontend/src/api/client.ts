@@ -85,6 +85,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  googleLogin: (payload: { credential?: string; access_token?: string }) =>
+    request<{ access_token: string; user: User }>("/auth/google", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
   me: () => request<User>("/auth/me"),
   updateProfile: (payload: {
     name?: string;
@@ -120,6 +125,12 @@ export const api = {
     remote_url: string;
     credential_id?: string | null;
   }) => request<Repository>("/repos/import", { method: "POST", body: JSON.stringify(payload) }),
+  importLocalRepo: (payload: {
+    name: string;
+    description: string;
+    visibility: "public" | "private";
+    files: Array<{ path: string; content_b64: string }>;
+  }) => request<Repository>("/repos/import-local", { method: "POST", body: JSON.stringify(payload) }),
   listRepoTree: (repoId: string, ref = "HEAD", path = "") =>
     request<RepoTreeEntry[]>(
       `/repos/${repoId}/tree?ref=${encodeURIComponent(ref)}&path=${encodeURIComponent(path)}`

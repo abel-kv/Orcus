@@ -1,13 +1,13 @@
 # Product Requirements Document (PRD)
 
-## ATHEON: AI-Native Cloud Development and Repository Management Platform
+## ORCU: AI-Native Cloud Development and Repository Management Platform
 
 *Build beyond boundaries*
 
 **Document version:** 1.1\
 **Status:** Updated product specification\
 **Date:** 27 November 2026\
-**Working product name:** ATHEON
+**Working product name:** ORCUS
 ------------------------------------------------------------------------
 
 ## 1. Executive Summary
@@ -34,7 +34,7 @@ software teams. The initial release should validate the core workflow:
 **open a repository → launch a cloud IDE → develop with AI → test →
 commit and push**
 ## 2. Product Vision
-All runtime data for the ATHEON system is stored locally under d:\Atheon\backend\data\ (configured in 
+All runtime data for the ORCUS system is stored locally under d:\Atheon\backend\data\ (configured in 
 config.py
 ):
 

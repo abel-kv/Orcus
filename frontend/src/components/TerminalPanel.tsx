@@ -3,6 +3,7 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { api, getStoredToken } from "../api/client";
+import { useTheme } from "../lib/theme";
 
 interface TerminalPanelProps {
   workspaceId: string;
@@ -14,11 +15,30 @@ export interface TerminalPanelHandle {
 
 export const TerminalPanel = forwardRef<TerminalPanelHandle, TerminalPanelProps>(
   ({ workspaceId }, ref) => {
+  const { theme } = useTheme();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const termRef = useRef<Terminal | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const [commandInput, setCommandInput] = useState("");
   const [pendingConfirmCmd, setPendingConfirmCmd] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!termRef.current) return;
+    termRef.current.options.theme =
+      theme === "light"
+        ? {
+            background: "#f8fafc",
+            foreground: "#0f172a",
+            cursor: "#0f172a",
+            selectionBackground: "#cbd5e1",
+          }
+        : {
+            background: "#0d0f12",
+            foreground: "#e2e8f0",
+            cursor: "#e2e8f0",
+            selectionBackground: "#334155",
+          };
+  }, [theme]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -28,10 +48,20 @@ export const TerminalPanel = forwardRef<TerminalPanelHandle, TerminalPanelProps>
       cursorBlink: true,
       fontSize: 13,
       fontFamily: "JetBrains Mono, Consolas, monospace",
-      theme: {
-        background: "#090d16",
-        foreground: "#e5e7eb",
-      },
+      theme:
+        theme === "light"
+          ? {
+              background: "#f8fafc",
+              foreground: "#0f172a",
+              cursor: "#0f172a",
+              selectionBackground: "#cbd5e1",
+            }
+          : {
+              background: "#0d0f12",
+              foreground: "#e2e8f0",
+              cursor: "#e2e8f0",
+              selectionBackground: "#334155",
+            },
     });
     const fitAddon = new FitAddon();
     term.loadAddon(fitAddon);
@@ -117,7 +147,7 @@ export const TerminalPanel = forwardRef<TerminalPanelHandle, TerminalPanelProps>
           gap: 8,
           padding: "6px 8px",
           borderBottom: "1px solid var(--border)",
-          background: "#0e1420",
+          background: "var(--bg-elevated)",
         }}
       >
         <input
@@ -144,8 +174,8 @@ export const TerminalPanel = forwardRef<TerminalPanelHandle, TerminalPanelProps>
             justifyContent: "space-between",
             alignItems: "center",
             padding: "6px 10px",
-            background: "#451a03",
-            borderBottom: "1px solid #f59e0b",
+            background: "#18181b",
+            borderBottom: "1px solid #a1a1aa",
             fontSize: 12,
           }}
         >
@@ -167,7 +197,7 @@ export const TerminalPanel = forwardRef<TerminalPanelHandle, TerminalPanelProps>
         </div>
       )}
 
-      <div ref={containerRef} style={{ flex: 1, minHeight: 0, padding: 6, background: "#090d16" }} />
+      <div ref={containerRef} style={{ flex: 1, minHeight: 0, padding: 6, background: "var(--bg)" }} />
     </div>
   );
 });

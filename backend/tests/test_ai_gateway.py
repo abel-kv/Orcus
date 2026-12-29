@@ -22,6 +22,13 @@ def test_ai_byok_diff_approval_and_quota(test_client: TestClient, monkeypatch) -
     ).json()
     ws_id = ws["id"]
 
+    write_resp = test_client.put(
+        f"/api/workspaces/{ws_id}/files/write",
+        json={"path": "app.py", "content": "def greet():\n    return 'hello'\n"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert write_resp.status_code == 200
+
     # Configure a BYOK provider key and verify secret is encrypted & masked
     raw_key = "sk-test-secret-key-1234567890"
     cfg_resp = test_client.post(

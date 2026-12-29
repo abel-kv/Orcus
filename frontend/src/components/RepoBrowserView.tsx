@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+﻿import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   ArrowLeft,
@@ -58,8 +58,8 @@ function renderMarkdownNodes(md: string): React.ReactNode {
           <pre
             key={`code-${i}`}
             style={{
-              background: "#070b14",
-              border: "1px solid #1e293b",
+              background: "var(--bg)",
+              border: "1px solid var(--border)",
               borderRadius: 6,
               padding: 12,
               overflowX: "auto",
@@ -85,13 +85,13 @@ function renderMarkdownNodes(md: string): React.ReactNode {
       blocks.push(<h3 key={i} style={{ margin: "12px 0 6px", fontSize: 15 }}>{line.slice(4)}</h3>);
     } else if (line.startsWith("## ")) {
       blocks.push(
-        <h2 key={i} style={{ margin: "16px 0 8px", fontSize: 18, borderBottom: "1px solid #1e293b", paddingBottom: 4 }}>
+        <h2 key={i} style={{ margin: "16px 0 8px", fontSize: 18, borderBottom: "1px solid var(--border)", paddingBottom: 4 }}>
           {line.slice(3)}
         </h2>
       );
     } else if (line.startsWith("# ")) {
       blocks.push(
-        <h1 key={i} style={{ margin: "14px 0 10px", fontSize: 22, borderBottom: "1px solid #1e293b", paddingBottom: 6 }}>
+        <h1 key={i} style={{ margin: "14px 0 10px", fontSize: 22, borderBottom: "1px solid var(--border)", paddingBottom: 6 }}>
           {line.slice(2)}
         </h1>
       );
@@ -103,7 +103,7 @@ function renderMarkdownNodes(md: string): React.ReactNode {
             margin: "6px 0",
             padding: "4px 12px",
             borderLeft: "3px solid #3b82f6",
-            color: "#94a3b8",
+            color: "var(--text-muted)",
           }}
         >
           {line.slice(2)}
@@ -112,11 +112,11 @@ function renderMarkdownNodes(md: string): React.ReactNode {
     } else if (line.startsWith("- ") || line.startsWith("* ")) {
       blocks.push(
         <div key={i} style={{ paddingLeft: 14, margin: "3px 0", fontSize: 13 }}>
-          • {line.slice(2)}
+          â€¢ {line.slice(2)}
         </div>
       );
     } else if (line.trim() === "---") {
-      blocks.push(<hr key={i} style={{ border: "none", borderTop: "1px solid #1e293b", margin: "12px 0" }} />);
+      blocks.push(<hr key={i} style={{ border: "none", borderTop: "1px solid var(--border)", margin: "12px 0" }} />);
     } else if (!line.trim()) {
       blocks.push(<div key={i} style={{ height: 6 }} />);
     } else {
@@ -334,7 +334,7 @@ export const RepoBrowserView: React.FC<RepoBrowserViewProps> = ({
     <div
       style={{
         minHeight: "100vh",
-        background: "radial-gradient(ellipse at top right, rgba(37, 99, 235, 0.1), transparent 50%), #070b14",
+        background: "radial-gradient(ellipse at top right, rgba(37, 99, 235, 0.1), transparent 50%), var(--bg)",
       }}
     >
       <NavigationDrawer
@@ -350,7 +350,7 @@ export const RepoBrowserView: React.FC<RepoBrowserViewProps> = ({
       />
 
       {/* Top GitHub-Style Repository Navigation Header */}
-      <header style={{ background: "#0b101b", borderBottom: "1px solid #1e293b" }}>
+      <header style={{ background: "var(--bg-elevated)", borderBottom: "1px solid var(--border)" }}>
         {/* Row 1: Breadcrumb + Search + Quick Actions */}
         <div
           style={{
@@ -368,7 +368,7 @@ export const RepoBrowserView: React.FC<RepoBrowserViewProps> = ({
               className="btn"
               onClick={() => setDrawerOpen(true)}
               title="Open navigation menu"
-              style={{ padding: "6px 8px", background: "#070b14", borderColor: "#1e293b" }}
+              style={{ padding: "6px 8px", background: "var(--bg)", borderColor: "var(--border)" }}
             >
               <Menu size={15} />
             </button>
@@ -377,7 +377,7 @@ export const RepoBrowserView: React.FC<RepoBrowserViewProps> = ({
               <button
                 type="button"
                 onClick={onBack}
-                style={{ background: "none", border: "none", color: "#94a3b8", padding: 0 }}
+                style={{ background: "none", border: "none", color: "var(--text-muted)", padding: 0 }}
               >
                 {ownerHandle}
               </button>
@@ -402,8 +402,8 @@ export const RepoBrowserView: React.FC<RepoBrowserViewProps> = ({
                 style={{
                   padding: "5px 10px 5px 28px",
                   fontSize: 12,
-                  background: "#070b14",
-                  borderColor: "#1e293b",
+                  background: "var(--bg)",
+                  borderColor: "var(--border)",
                 }}
                 placeholder="Type / to search files"
                 value={fileFilter}
@@ -416,7 +416,7 @@ export const RepoBrowserView: React.FC<RepoBrowserViewProps> = ({
 
             <select
               className="select"
-              style={{ width: 115, padding: "5px 8px", fontSize: 12, background: "#070b14" }}
+              style={{ width: 115, padding: "5px 8px", fontSize: 12, background: "var(--bg)" }}
               value={runtime}
               onChange={(e) => setRuntime(e.target.value as "python" | "node" | "static")}
             >
@@ -497,7 +497,7 @@ export const RepoBrowserView: React.FC<RepoBrowserViewProps> = ({
                   padding: "9px 12px",
                   fontSize: 13,
                   fontWeight: active ? 600 : 500,
-                  color: active ? "#f8fafc" : "#94a3b8",
+                  color: active ? "#f8fafc" : "var(--text-muted)",
                   background: "transparent",
                   border: "none",
                   borderBottom: active ? "2px solid #3b82f6" : "2px solid transparent",
@@ -517,7 +517,7 @@ export const RepoBrowserView: React.FC<RepoBrowserViewProps> = ({
           <button className="btn" onClick={onBack} style={{ padding: "5px 10px", fontSize: 12 }}>
             <ArrowLeft size={13} /> Dashboard
           </button>
-          <span style={{ fontSize: 12, color: "#94a3b8" }}>
+          <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
             {repo.description || "Git repository hosted on ORCUS"}
           </span>
         </div>
@@ -536,7 +536,7 @@ export const RepoBrowserView: React.FC<RepoBrowserViewProps> = ({
         {tab === "code" && (
           <div style={{ display: "grid", gridTemplateColumns: "1fr 310px", gap: 20, alignItems: "start" }}>
             <div style={{ display: "grid", gap: 16 }}>
-              <div className="card" style={{ background: "#0b101b" }}>
+              <div className="card" style={{ background: "var(--bg-elevated)" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                     <GitBranch size={15} color="#60a5fa" />
@@ -571,7 +571,7 @@ export const RepoBrowserView: React.FC<RepoBrowserViewProps> = ({
                     <button
                       key={entry.path}
                       className="btn"
-                      style={{ justifyContent: "space-between", background: "#070b14" }}
+                      style={{ justifyContent: "space-between", background: "var(--bg)" }}
                       onClick={() =>
                         entry.type === "tree" ? setCurrentPath(entry.path) : void openBlob(entry.path)
                       }
@@ -658,7 +658,7 @@ export const RepoBrowserView: React.FC<RepoBrowserViewProps> = ({
                         style={{
                           padding: 16,
                           borderRadius: 8,
-                          background: "#070b14",
+                          background: "var(--bg)",
                           border: "1px solid var(--border)",
                           display: "grid",
                           placeItems: "center",
@@ -688,7 +688,7 @@ export const RepoBrowserView: React.FC<RepoBrowserViewProps> = ({
                         style={{
                           padding: 14,
                           borderRadius: 8,
-                          background: "#070b14",
+                          background: "var(--bg)",
                           border: "1px solid var(--border)",
                         }}
                       >
@@ -703,7 +703,7 @@ export const RepoBrowserView: React.FC<RepoBrowserViewProps> = ({
                               .split(/\r?\n/)
                               .slice(0, 50)
                               .map((row, rIdx) => (
-                                <tr key={rIdx} style={{ borderBottom: "1px solid #1e293b" }}>
+                                <tr key={rIdx} style={{ borderBottom: "1px solid var(--border)" }}>
                                   {row.split(",").map((cell, cIdx) => (
                                     <td
                                       key={cIdx}
@@ -727,7 +727,7 @@ export const RepoBrowserView: React.FC<RepoBrowserViewProps> = ({
                           margin: 0,
                           padding: 12,
                           borderRadius: 8,
-                          background: "#070b14",
+                          background: "var(--bg)",
                           border: "1px solid var(--border)",
                           overflowX: "auto",
                           fontSize: 12,
@@ -742,7 +742,7 @@ export const RepoBrowserView: React.FC<RepoBrowserViewProps> = ({
               </div>
 
               {details?.readme_content !== undefined && details?.readme_content !== null && (
-                <div className="card" style={{ background: "#0b101b" }}>
+                <div className="card" style={{ background: "var(--bg-elevated)" }}>
                   <div
                     style={{
                       display: "flex",
@@ -797,7 +797,7 @@ export const RepoBrowserView: React.FC<RepoBrowserViewProps> = ({
 
             {/* Right Sidebar */}
             <div style={{ display: "grid", gap: 16 }}>
-              <div className="card" style={{ background: "#0b101b", display: "grid", gap: 12 }}>
+              <div className="card" style={{ background: "var(--bg-elevated)", display: "grid", gap: 12 }}>
                 <h3 style={{ margin: 0, fontSize: 15 }}>About</h3>
                 <div style={{ fontSize: 13, color: repo.description ? "#e6edf3" : "var(--text-muted)" }}>
                   {repo.description || "No description, website, or topics provided."}
@@ -815,7 +815,7 @@ export const RepoBrowserView: React.FC<RepoBrowserViewProps> = ({
                 </div>
               </div>
 
-              <div className="card" style={{ background: "#0b101b", display: "grid", gap: 10 }}>
+              <div className="card" style={{ background: "var(--bg-elevated)", display: "grid", gap: 10 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                   <Users size={15} color="#60a5fa" />
                   <h3 style={{ margin: 0, fontSize: 15 }}>
@@ -851,7 +851,7 @@ export const RepoBrowserView: React.FC<RepoBrowserViewProps> = ({
               </div>
 
               {details && details.languages.length > 0 && (
-                <div className="card" style={{ background: "#0b101b", display: "grid", gap: 10 }}>
+                <div className="card" style={{ background: "var(--bg-elevated)", display: "grid", gap: 10 }}>
                   <h3 style={{ margin: 0, fontSize: 15 }}>Languages</h3>
                   <div
                     style={{
@@ -889,7 +889,7 @@ export const RepoBrowserView: React.FC<RepoBrowserViewProps> = ({
                 </div>
               )}
 
-              <div className="card" style={{ background: "#0b101b" }}>
+              <div className="card" style={{ background: "var(--bg-elevated)" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
                   <History size={15} color="#60a5fa" />
                   <h3 style={{ margin: 0, fontSize: 15 }}>Recent Commits</h3>
@@ -901,13 +901,13 @@ export const RepoBrowserView: React.FC<RepoBrowserViewProps> = ({
                       style={{
                         padding: 8,
                         borderRadius: 6,
-                        background: "#070b14",
+                        background: "var(--bg)",
                         border: "1px solid var(--border)",
                       }}
                     >
                       <div style={{ fontSize: 12, fontWeight: 600 }}>{c.message}</div>
                       <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 3 }}>
-                        <code>{c.short_sha}</code> • {c.author_name}
+                        <code>{c.short_sha}</code> â€¢ {c.author_name}
                       </div>
                     </div>
                   ))}
@@ -918,7 +918,7 @@ export const RepoBrowserView: React.FC<RepoBrowserViewProps> = ({
         )}
 
         {tab === "pulls" && (
-          <div className="card" style={{ background: "#0b101b", display: "grid", gap: 12 }}>
+          <div className="card" style={{ background: "var(--bg-elevated)", display: "grid", gap: 12 }}>
             <h3 style={{ margin: 0, fontSize: 16 }}>Pull Requests ({pullRequests.length})</h3>
             {pullRequests.length === 0 ? (
               <div style={{ fontSize: 13, color: "var(--text-muted)" }}>
@@ -934,7 +934,7 @@ export const RepoBrowserView: React.FC<RepoBrowserViewProps> = ({
                     alignItems: "center",
                     padding: 12,
                     borderRadius: 8,
-                    background: "#070b14",
+                    background: "var(--bg)",
                     border: "1px solid var(--border)",
                   }}
                 >
@@ -944,7 +944,7 @@ export const RepoBrowserView: React.FC<RepoBrowserViewProps> = ({
                       <span className="badge">{pr.status}</span>
                     </div>
                     <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
-                      {pr.source_branch} → {pr.target_branch}
+                      {pr.source_branch} â†’ {pr.target_branch}
                     </div>
                   </div>
                   {pr.status === "open" && (
@@ -981,7 +981,7 @@ export const RepoBrowserView: React.FC<RepoBrowserViewProps> = ({
 
         {tab === "insights" && (
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
-            <div className="card" style={{ background: "#0b101b" }}>
+            <div className="card" style={{ background: "var(--bg-elevated)" }}>
               <h3 style={{ margin: "0 0 12px", fontSize: 16 }}>Commit Activity ({commits.length})</h3>
               <div style={{ display: "grid", gap: 8 }}>
                 {commits.map((c) => (
@@ -990,13 +990,13 @@ export const RepoBrowserView: React.FC<RepoBrowserViewProps> = ({
                     style={{
                       padding: 10,
                       borderRadius: 6,
-                      background: "#070b14",
+                      background: "var(--bg)",
                       border: "1px solid var(--border)",
                     }}
                   >
                     <div style={{ fontSize: 13, fontWeight: 600 }}>{c.message}</div>
                     <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 4 }}>
-                      <code>{c.short_sha}</code> • {c.author_name} •{" "}
+                      <code>{c.short_sha}</code> â€¢ {c.author_name} â€¢{" "}
                       {new Date(c.timestamp).toLocaleString()}
                     </div>
                   </div>
@@ -1004,10 +1004,10 @@ export const RepoBrowserView: React.FC<RepoBrowserViewProps> = ({
               </div>
             </div>
 
-            <div className="card" style={{ background: "#0b101b", display: "grid", gap: 14, alignContent: "start" }}>
+            <div className="card" style={{ background: "var(--bg-elevated)", display: "grid", gap: 14, alignContent: "start" }}>
               <h3 style={{ margin: 0, fontSize: 16 }}>Repository Breakdown</h3>
               <div style={{ fontSize: 13, color: "var(--text-muted)" }}>
-                Branches: <strong style={{ color: "#f8fafc" }}>{branches.length}</strong> • Contributors:{" "}
+                Branches: <strong style={{ color: "#f8fafc" }}>{branches.length}</strong> â€¢ Contributors:{" "}
                 <strong style={{ color: "#f8fafc" }}>{details?.contributors.length ?? 1}</strong>
               </div>
               {details && details.languages.length > 0 && (
@@ -1026,7 +1026,7 @@ export const RepoBrowserView: React.FC<RepoBrowserViewProps> = ({
 
         {tab === "settings" && (
           <div style={{ maxWidth: 680, display: "grid", gap: 20 }}>
-            <form className="card" style={{ background: "#0b101b", display: "grid", gap: 12 }} onSubmit={handleSaveSettings}>
+            <form className="card" style={{ background: "var(--bg-elevated)", display: "grid", gap: 12 }} onSubmit={handleSaveSettings}>
               <h3 style={{ margin: 0, fontSize: 16 }}>Repository Settings</h3>
               <label style={{ display: "grid", gap: 4, fontSize: 12 }}>
                 Repository Name
@@ -1073,7 +1073,7 @@ export const RepoBrowserView: React.FC<RepoBrowserViewProps> = ({
             </form>
 
             {/* Manage Contributors */}
-            <div className="card" style={{ background: "#0b101b", display: "grid", gap: 12 }}>
+            <div className="card" style={{ background: "var(--bg-elevated)", display: "grid", gap: 12 }}>
               <h3 style={{ margin: 0, fontSize: 16 }}>Contributors &amp; Access</h3>
               <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
                 Search for any registered developer to grant contribution access to this project.
@@ -1107,7 +1107,7 @@ export const RepoBrowserView: React.FC<RepoBrowserViewProps> = ({
                           alignItems: "center",
                           padding: "6px 10px",
                           borderRadius: 6,
-                          background: "#070b14",
+                          background: "var(--bg)",
                           border: "1px solid var(--border)",
                           fontSize: 12,
                         }}
@@ -1156,7 +1156,7 @@ export const RepoBrowserView: React.FC<RepoBrowserViewProps> = ({
                         alignItems: "center",
                         padding: "6px 10px",
                         borderRadius: 6,
-                        background: "#070b14",
+                        background: "var(--bg)",
                         border: "1px solid var(--border)",
                         fontSize: 12,
                       }}
@@ -1185,7 +1185,7 @@ export const RepoBrowserView: React.FC<RepoBrowserViewProps> = ({
               )}
             </div>
 
-            <div className="card" style={{ background: "#0b101b", borderColor: "var(--danger)", display: "grid", gap: 10 }}>
+            <div className="card" style={{ background: "var(--bg-elevated)", borderColor: "var(--danger)", display: "grid", gap: 10 }}>
               <h3 style={{ margin: 0, fontSize: 16, color: "#fca5a5" }}>Danger Zone</h3>
               <div style={{ fontSize: 13, color: "var(--text-muted)" }}>
                 Deleting this repository permanently removes its Git storage and associated Codespace.
